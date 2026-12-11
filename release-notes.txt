@@ -1,1 +1,1 @@
-Shows file lists immediately, previews tracks without full-file hashing, publishes copies before background checksums, and silently refreshes versions with targeted folder scans. Verified deletion reads the file once.
+Shows the selected source file size beside its filename in movie and episode remux previews and beside every episode in a season preview.

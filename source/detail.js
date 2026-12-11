@@ -136,6 +136,13 @@ async function afterCopyDeleted(view,item,result,preferred,path,active){
     }
     if(active())throw Error(lastError||'Emby is still updating the version list.');
 }
+function sourceLabel(file){
+    if(!Number.isFinite(file.SizeBytes)||file.SizeBytes<0)return file.Name;
+    const units=['B','KiB','MiB','GiB','TiB','PiB','EiB'];
+    let size=file.SizeBytes,unit=0;
+    while(size>=1024&&unit<units.length-1){size/=1024;unit++;}
+    return file.Name+' · '+Number(size.toFixed(1))+' '+units[unit];
+}
 async function preview(item,view,sourceId){
     if(document.querySelector('dialog[open][data-mkv-preview]'))return;
     const {d,h,m,f}=modal('Remux · '+displayName(item));d.dataset.mkvPreview='1';
@@ -167,13 +174,14 @@ async function preview(item,view,sourceId){
         const preset=JSON.parse(ctx.Presets||'[]').find(p=>p.name===ctx.Active)||{audio:'*',subtitles:'*'};
         const entries=files.map(file=>{
             const container=el(list,season?'details':'section');
-            return {file,container,summary:el(container,season?'summary':'h3',file.Name),path:el(container,'small')};
+            const name=sourceLabel(file);
+            return {file,name,container,summary:el(container,season?'summary':'h3',name),path:el(container,'small')};
         });
-        for(const {file,container,summary,path} of entries){if(!d.open)return;
+        for(const {file,name,container,summary,path} of entries){if(!d.open)return;
             if(season)label.textContent='Reading tracks… '+(rows.length+1)+' of '+files.length;
             const plan=await get('Plan/'+file.Id);if(!d.open)return;
             const keep=presetTracks(plan.Tracks,preset);
-            const r={id:file.Id,name:file.Name,plan,keep,summary,path};rows.push(r);
+            const r={id:file.Id,name,plan,keep,summary,path};rows.push(r);
             if(ctx.Admin)for(const target of plan.DeleteTargets||[]){
                 const action=target.Replace?'Delete remuxed source':'Delete copy';
                 const del=button(container,action+'…',async()=>{

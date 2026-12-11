@@ -47,7 +47,7 @@ public class ListFiles : IReturn<List<Entry>> { public long Id {get;set;} public
 public class Preview : IReturn<Plan> { public long Id {get;set;} public int[] Keep {get;set;} }
 
 public class Apply { public long Id {get;set;} public string Token {get;set;} public int[] Keep {get;set;} }
-public class Entry { public string Path {get;set;} public long Id {get;set;} public string Name {get;set;} }
+public class Entry { public long? SizeBytes {get;set;} public string Path {get;set;} public long Id {get;set;} public string Name {get;set;} }
 public class Outcome { public string Message {get;set;} }
 public class Track {
     public bool Forced {get;set;} public bool Default {get;set;} public string Detail {get;set;}
@@ -85,6 +85,11 @@ public partial class RemuxService : IService, IRequiresRequest {
         if (item==null||!item.IsVisible(user)||!Eligible(item) || new FileInfo(item.Path).LinkTarget != null) throw new ArgumentException("Expected a local MKV movie or episode.");
         return item;
     }
+    static long? SourceSize(string path) {
+        try{return new FileInfo(path).Length;}
+        catch(IOException){return null;}
+        catch(UnauthorizedAccessException){return null;}
+    }
     public object Get(ListFiles request) {
         var user=Authorized();var item = library.GetItemById(request.Id);
         if(item == null||!item.IsVisible(user)) throw new ArgumentException("Unknown item.");
@@ -99,7 +104,7 @@ public partial class RemuxService : IService, IRequiresRequest {
         IEnumerable<BaseItem> files = item.GetType().Name is "Season"
           ? library.GetItemList(new InternalItemsQuery { AncestorIds = new[]{item.InternalId}, Recursive=true, IsFolder=false })
           : new[]{item};
-        return files.Where(x=>Eligible(x)&&x.IsVisible(user)).DistinctBy(x=>x.Path).OrderBy(x=>x.Path).Select(x=>new Entry{Id=x.InternalId,Path=x.Path,Name=Path.GetFileName(x.Path)}).ToList();
+        return files.Where(x=>Eligible(x)&&x.IsVisible(user)).DistinctBy(x=>x.Path).OrderBy(x=>x.Path).Select(x=>new Entry{Id=x.InternalId,Path=x.Path,Name=Path.GetFileName(x.Path),SizeBytes=SourceSize(x.Path)}).ToList();
     }
     private static string Str(JsonElement obj,string key) => obj.TryGetProperty(key,out var v)?v.ToString():"";
     static readonly Lazy<Dictionary<string,string>> Aliases=new(()=>{

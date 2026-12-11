@@ -1,6 +1,6 @@
-12
-2.4.8
-1.1.10
-20ec6b58e60fa70fe6ff107e7a9abbad51911b6089e6b77fe9ab66ce19995141
-785afe4aa7208d21a0f305ad67dcc879464bfa724842a97a01d210e2091136d0
-Shows file lists immediately, previews tracks without full-file hashing, publishes copies before background checksums, and silently refreshes versions with targeted folder scans. Verified deletion reads the file once.
+13
+2.4.9
+1.1.11
+73342c4fd1dfd40967f3cc47fe817e00abb0238da703554913e98ac708de6479
+35d21f1c1089982b9d4b62335a4a2c6851e81bab0f446efa02678c846fcbd0e6
+Shows the selected source file size beside its filename in movie and episode remux previews and beside every episode in a season preview.

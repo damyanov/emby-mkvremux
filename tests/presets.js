@@ -19,7 +19,7 @@ async function previewCase(type,preset,files,fail=false){
     const ui={el,modal:()=>({d:dialog,h:new Element(),m:body,f:footer}),button:(p,t)=>el(p,'button',t),
         get:async route=>{
             if(route==='Context')return context;
-            if(route.startsWith('List/'))return files.map((_,Id)=>({Id,Name:'File '+Id}));
+            if(route.startsWith('List/'))return files.map((_,Id)=>({Id,Name:'File '+Id,SizeBytes:Id===0?19756849562:578*1024*1024}));
             const i=Number(route.split('/')[1]);
             if(!i)await new Promise(resolve=>{pending=resolve;});
             if(fail)throw Error('test failure');
@@ -31,7 +31,11 @@ async function previewCase(type,preset,files,fail=false){
     const task=window.preview({Type:type,Id:1,Name:'example'});
     await new Promise(setImmediate);
     assert(body.children.some(e=>e.cls==='mkv-reading'));
+    const list=body.children.find(e=>e.children.length&&e.children[0].children.length);
+    const names=files.map((_,i)=>'File '+i+' · '+(i===0?'18.4 GiB':'578 MiB'));
+    assert.deepEqual(list.children.map(row=>row.children[0].textContent),names);
     pending();await task;
+    if(!fail)list.children.forEach((row,i)=>assert(row.children[0].textContent.startsWith(names[i]+' — ')));
     assert(!body.children.some(e=>e.cls==='mkv-reading'));
     if(fail)assert(body.children.some(e=>e.textContent.includes('Preview failed')));
     else assert(body.children.some(e=>e.textContent.includes('to remux')));
