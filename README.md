@@ -1,0 +1,60 @@
+# MKVRemux for Emby
+
+Remux movies, individual episodes, or a whole season with MKVToolNix. Preview the audio and subtitle tracks to keep, then queue a lossless remux. Video is copied without re-encoding.
+
+**Requirements:** Emby Server 4.10.2.0, its server-hosted web dashboard, and a local installation of MKVToolNix accessible to the Emby service. The included installers target Linux, including Synology DSM. Native clients can play the resulting files.
+
+[Download the latest stable package](https://github.com/damyanov/emby-mkvremux/releases/latest/download/MKVRemux-linux.zip) · [Release history](https://github.com/damyanov/emby-mkvremux/releases)
+
+## Installation
+
+Run **sh install.sh** or **python3 install.py** from the extracted directory for interactive setup. Follow [INSTALL.md](INSTALL.md) for Linux and Synology installation, upgrade and rollback.
+
+## First use
+
+1. Reload the server-hosted web app and open Dashboard → Plugins → MKVRemux as an administrator. Select **Save path and test**. If discovery fails, enter the full path to mkvmerge.
+2. Open **Settings** to choose allowed users. In Track presets, import the supplied English and Bulgarian JSON or create your own. Select **Save and activate**. The supplied preset keeps all video plus English and Bulgarian audio and subtitles. Forced subtitles in other languages are optional.
+3. Open a movie or episode and choose **Remux**, or select a season and choose **Remux season**. Review the destination and tracks. For a season, expand individual episodes to override selections. Confirm to queue the job. The progress control opens job details.
+4. The default writes a sibling file ending in .remux.mkv. Existing copies are skipped. Try copy mode on one affected episode and confirm playback on the TV. To overwrite files, enable **Replace source file**. Each file is verified before replacement. Replacement discards removed tracks and can affect filesystem ownership or extended attributes. Keep a backup for recovery of the original media.
+5. Under Settings, enable **Rebuild container when tracks already match** to rebuild an unprocessed matching file. The plugin checks its own verified output history and digest to recognize a prior remux. Files made elsewhere have no entry in this history.
+6. Use **Jobs** to follow, pause, resume, cancel, or retry work. Resume restarts the interrupted file. Use **Logs** for failures. The optional Play control applies to the server-hosted web interface. CPU and disk limits default to Unlimited. Linux hard limits require delegated cgroup v2 controllers. 
+
+## Rollback and Emby upgrades
+
+With Emby stopped, run the installer from this archive with --remove and the same paths used at install time. It removes its script tag and companion file and restores the previous DLL if present. Start Emby and reload the page. Media operations already completed are independent of plugin rollback.
+
+An Emby update may replace dashboard-ui/index.html. Check compatibility with the new Emby version before reapplying the web integration.
+
+## Build from source
+
+Use .NET 8 SDK. Copy MediaBrowser.Common.dll, MediaBrowser.Model.dll, and MediaBrowser.Controller.dll from Emby Server 4.10.2.0 into source/refs/. From the extracted root run:
+
+    dotnet build source/MKVRemux.csproj -c Release
+
+The assembly is written to source/bin/Release/net8.0/. The dashboard asset is controls.js followed by detail.js concatenated from source. When repackaging changes, regenerate the SHA-256 entries in package.json for the DLL and dashboard asset. See TEST-RESULTS.md for verification scope.
+
+## Version 2.4.0
+
+The installer upgrades an existing 2.0.0 through 2.3.0 integration. Its rollback restores the previous DLL and dashboard script reference. Install with Emby stopped and hard-reload the dashboard after starting Emby.
+
+The series action is beside the upper More button and uses the selected season, or the only season when the selector is absent. Hover or focus an unavailable Remux button for its reason.
+
+Admins see deletion actions in the track preview for individually verified files with successful MKVRemux job history. Removing an in-place replacement removes the playable file. Deleting a copy removes only that output. The dialog shows the exact path and focuses Cancel. The backend verifies administrator privileges, the job association and the stored file fingerprint again at deletion time.
+
+After successful copy creation, the server notifies Emby and requests a nonrecursive scan of the destination's library folder. The open episode or movie waits for the matching output path to appear in Emby's media sources. The client then refreshes the native item details in place. If Emby has not grouped the copy after five minutes, the page offers Check again. Library locations and Emby's grouping rules determine whether a custom output is eligible to appear as a version.
+
+### Track preview and job history
+
+Use the green check and red minus rows to move audio and subtitle tracks between the keep and remove lists before confirming. For a season, expand the individual episode. Locked video tracks always stay in the output.
+
+In Jobs, Clear dismisses one inactive entry. Clear All dismisses every visible finished, failed, canceled or interrupted job. When cancellation is still stopping a worker, wait for that file to stop. Administrators can clear entries across users. Other permitted users can clear their own entries. Logs continue to include cleared job reports. Verified-output records and media are preserved.
+
+### Settings and copy deletion
+
+Settings uses one hit target per visible field. Labels and buttons suppress accidental text selection. Editable fields still allow selecting and copying text. When none of the required cgroup controllers are available, Settings explains the limitation once. When some controls are supported, it shows the available limits.
+
+After deleting a verified remuxed copy, the plugin requests a destination folder scan. The open episode or movie waits for Emby to remove the copy from its indexed versions before refreshing the selector in place. If one version remains the selector hides. When several versions remain, the selector keeps the surviving selection or chooses the original if the selected copy was removed.
+
+## Release packaging
+
+After building, copy the DLL into the repository root, update the payload checksums in both `package.json` and `SHA256SUMS`, and run `python3 scripts/package.py`. The resulting ZIP, checksum and update manifest are in `dist/`. The GitHub workflow tests the installers before creating a stable release when `package.json` changes on main. Each release needs a new increasing release number. Keep both updater clients' local build and version constants in sync with the manifest.
