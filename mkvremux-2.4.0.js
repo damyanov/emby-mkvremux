@@ -445,12 +445,12 @@ function watchVersion(view,button,itemId,ticket){
     const visible=()=>versionWatch===state && view.isConnected && button.offsetWidth &&
         String(view.controller?.currentItem?.Id)===String(itemId) &&
         new URLSearchParams(location.hash.split('?')[1]).get('id')===String(itemId);
-    let awaitScan=false,refreshedAfterScan=false;
+    let scanning=false,refreshedAfterScan=false;
     async function poll(){
         if(!visible()){if(versionWatch===state)stopVersionWatch();return;}
         try{
-            const result=await get('IndexedVersion/'+itemId+'/'+ticket+(awaitScan?'?Wait=true':''));
-            awaitScan=!!result.Scanning;
+            const result=await get('IndexedVersion/'+itemId+'/'+ticket);
+            scanning=!!result.Scanning;
             if(!visible())return;
             if(!result.Removed&&!result.Scanning&&!result.SourceId&&!refreshedAfterScan){
                 await view.controller.refreshData();
@@ -481,9 +481,9 @@ function watchVersion(view,button,itemId,ticket){
                 }
                 if(ready())return;
             }
-        }catch(e){awaitScan=false;if(!visible())return;}
+        }catch(e){scanning=false;if(!visible())return;}
         if(Date.now()-state.started>=900000)return;
-        state.timer=setTimeout(poll,awaitScan?0:Date.now()-state.started<30000?2500:6000);
+        state.timer=setTimeout(poll,scanning?1500:Date.now()-state.started<30000?2500:6000);
     }
     poll();
 }

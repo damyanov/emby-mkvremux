@@ -1,6 +1,6 @@
-13
-2.4.9
-1.1.11
-73342c4fd1dfd40967f3cc47fe817e00abb0238da703554913e98ac708de6479
-35d21f1c1089982b9d4b62335a4a2c6851e81bab0f446efa02678c846fcbd0e6
-Shows the selected source file size beside its filename in movie and episode remux previews and beside every episode in a season preview.
+14
+2.4.10
+1.1.12
+baf3846a2418a0360e46e31f0a2ee0d5a5a78c7f97a8202032ca8339f6935c08
+f936bf6b4772f769292e1b894c23ea27fe799922624fd39e5cf6a3d3852add8b
+Skips thumbnail extraction and subtitle downloads in the immediate folder scan and checks for newly available file versions while Emby continues processing.

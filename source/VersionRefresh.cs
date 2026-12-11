@@ -90,7 +90,13 @@ public partial class RemuxService {
                 if(original!=null && Path.GetDirectoryName(original.Path)==dir)folder=original.GetParent() as Folder;
             }
             if(folder==null){monitor.ReportFileSystemChanged(dir);return;}
-            var options=new MetadataRefreshOptions(fileSystem){Recursive=false,RefreshPaths=new[]{dir}.Concat(paths).Distinct().ToArray()};
+            // Discover the published versions first. Leave artwork, preview thumbnails
+            // and subtitle downloads to Emby's normal library maintenance.
+            var options=new MetadataRefreshOptions(fileSystem){
+                Recursive=false,RefreshPaths=new[]{dir}.Concat(paths).Distinct().ToArray(),
+                EnableThumbnailImageExtraction=false,EnableSubtitleDownloading=false,
+                ImageRefreshMode=MetadataRefreshMode.ValidationOnly
+            };
             try{await folder.ValidateChildren(new Progress<double>(),CancellationToken.None,options,false);}
             catch{
                 monitor.ReportFileSystemChanged(dir);

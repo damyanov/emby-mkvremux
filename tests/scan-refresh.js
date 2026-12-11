@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 async function run(scan){
-    let refreshes=0,wake;
+    let refreshes=0;
     const calls=[],timers=[];
     const select={offsetWidth:100,options:[{value:'original'}]};
     const view={isConnected:true,querySelector:()=>select,controller:{currentItem:{Id:'1'},async refreshData(){
@@ -11,8 +11,8 @@ async function run(scan){
     const get=async route=>{
         calls.push(route);
         if(calls.length===1)return {Scanning:scan};
-        if(scan)await new Promise(resolve=>{wake=resolve;});
-        return {SourceId:'new'};
+
+        return {Scanning:scan,SourceId:'new'};
     };
     const window={MKVRemuxUI:{get},addEventListener(){}};
     const code=fs.readFileSync('source/detail.js','utf8').replace("window.addEventListener('hashchange'","window.watchVersion=watchVersion;window.addEventListener('hashchange'");
@@ -22,9 +22,9 @@ async function run(scan){
     window.watchVersion(view,{offsetWidth:100,after(){}},'1','ticket');
     await new Promise(setImmediate);
     assert.equal(timers.length,1);
-    assert.equal(timers[0].delay,scan?0:2500);
+    assert.equal(timers[0].delay,scan?1500:2500);
     const poll=timers.shift().fn();
-    if(scan){assert(calls[1].endsWith('?Wait=true'));wake();}
+    assert.equal(calls[1],'IndexedVersion/1/ticket');
     await poll;
     assert.equal(refreshes,1);assert.equal(timers.length,0);
 }

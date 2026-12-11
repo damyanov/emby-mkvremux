@@ -1,1 +1,1 @@
-Shows the selected source file size beside its filename in movie and episode remux previews and beside every episode in a season preview.
+Skips thumbnail extraction and subtitle downloads in the immediate folder scan and checks for newly available file versions while Emby continues processing.
