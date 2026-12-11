@@ -4,5 +4,5 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../../source/UpdatePackage.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../source/UpdatePackage.cs;../../source/DashboardIntegration.cs" /></ItemGroup>
 </Project>

@@ -12,9 +12,38 @@ public class InstallPluginUpdate : IReturn<Outcome> {
     public string Checksum { get; set; }
 }
 
+[Authenticated(Roles="Admin"),Route("/MKVRemux/DashboardIntegration","GET")]
+public class InspectDashboard : IReturn<DashboardStatus> {}
+[Authenticated(Roles="Admin"),Route("/MKVRemux/DashboardIntegration/Rebuild","POST")]
+public class RebuildDashboard : IReturn<Outcome> { public string Fingerprint {get;set;} }
+
 public partial class RemuxService {
     static readonly SemaphoreSlim UpdateGate=new(1,1);
     void UpdateAdmin() { if(!Caller.Policy.IsAdministrator)throw new UnauthorizedAccessException("Administrator access required."); }
+    DashboardStatus Dashboard(string approved=null) {
+        var p=Plugin.Current;
+        using var resource=typeof(Plugin).Assembly.GetManifestResourceStream("MKVRemux.dashboard.js");
+        using var buffer=new MemoryStream();resource.CopyTo(buffer);
+        var status=DashboardIntegration.Check(p.PluginDirectory,p.SystemDirectory,buffer.ToArray(),approved);
+        if(approved==null && status.CanRebuild && PendingDashboardRestart()){
+            status.CanRebuild=false;status.Message+=" Restart Emby to load the installed plugin first.";
+        }
+        return status;
+    }
+    bool PendingDashboardRestart()=>System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(Plugin.Current.PluginDirectory,"MKVRemux.dll")).Version!=typeof(Plugin).Assembly.GetName().Version;
+    public object Get(InspectDashboard req){UpdateAdmin();return Dashboard();}
+    public object Post(RebuildDashboard req){
+        UpdateAdmin();
+        if(!UpdateGate.Wait(0))throw new IOException("Another setup operation is running.");
+        try{
+            var directory=Plugin.Current.PluginDirectory;
+            using var held=new FileStream(Path.Combine(directory,".MKVRemux.setup.lock"),FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose);
+            var preview=Dashboard();
+            if(!preview.CanRebuild || string.IsNullOrEmpty(req.Fingerprint) || preview.Fingerprint!=req.Fingerprint)
+                throw new IOException("Rebuild unavailable or dashboard changed. Check again. "+preview.Message);
+            return new Outcome{Message=Dashboard(req.Fingerprint).Message};
+        }finally{UpdateGate.Release();}
+    }
     UpdateInfo InspectUpdate(StableRelease r) {
         var p=Plugin.Current;
         return PluginUpdates.Inspect(r,Version.Parse(Plugin.RunningVersion),p.PluginDirectory,p.SystemDirectory,p.BundledBuild);

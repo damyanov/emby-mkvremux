@@ -16,7 +16,7 @@ const view={
 let response, requests=0;
 const installed='2.4.3';
 const api={getUrl:path=>path,accessToken:()=>'fixture',
-    getJSON:async path=>path.endsWith('Jobs')?[]:{Admin:true,PluginVersion:installed},
+    getJSON:async path=>path.endsWith('Jobs')?[]:path.endsWith('DashboardIntegration')?{CanRebuild:true,Message:'Dashboard loader is missing.'}:{Admin:true,PluginVersion:installed},
     getPluginConfiguration:async()=>({Active:'Keep all',Presets:'[]'})};
 vm.runInNewContext(fs.readFileSync('source/settings.js','utf8'),{
     define:(_,factory)=>factory()(view),window:{MKVRemuxUI:{clearable:()=>false,el:()=>({})}},
@@ -38,5 +38,13 @@ vm.runInNewContext(fs.readFileSync('source/settings.js','utf8'),{
     assert.equal(field('latestVersion').hidden,false);
     assert.match(field('latestVersion').textContent,/2\.4\.4/);
     assert.equal(field('runningVersion').textContent,installed);
+    assert.equal(field('installSlot').hidden,false);
+    for(const latest of ['2.4.3','2.3.15']){
+        response.text=async()=>JSON.stringify({Latest:latest,Installed:installed,CanInstall:true,Files:[]});
+        await listeners.get('.checkUpdate:click')();assert.equal(field('installSlot').hidden,true);
+    }
+    response.text=async()=>'';
+    await listeners.get('.checkUpdate:click')();
+    assert.equal(field('installSlot').hidden,true);assert.equal(field('rebuildSlot').hidden,false);
     console.log('Offline current version, HTTP 204 feedback and successful version check passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -21,6 +21,21 @@ try {
     var old=new Version(2,4,1);
     UpdateInfo Check(Version version)=>PluginUpdates.Inspect(release,version,plugins,root,release.Build);
     Require(Check(old).NeedsInstaller,"Missing index registration must be reported");
+    var unrelated="<!-- <script src='mkvremux-2.0.0.js'></script> --><script src='other.js'></script>";
+    File.WriteAllText(index,"<body>"+unrelated+"<script src='mkvremux-2.1.0.js'></script><script src='mkvremux-2.1.0.js'></script></body>");
+    DashboardStatus Inspect(string token=null)=>DashboardIntegration.Check(plugins,root,files[1],token);
+    var repair=Inspect();Require(repair.CanRebuild&&repair.Files.Length==2,"Repair duplicate registrations and missing asset");
+    var previous=File.ReadAllText(index);
+    File.AppendAllText(index," ");
+    try{Inspect(repair.Fingerprint);throw new Exception("Stale repair accepted");}catch(IOException){}
+    File.WriteAllText(index,previous);
+    Inspect(repair.Fingerprint);
+    Require(File.ReadAllText(index).Contains(unrelated)&&!Inspect().CanRebuild,"Preserve unrelated markup and reach healthy state");
+    Require(File.ReadAllText(Directory.GetFiles(plugins,"*.html.bak").Single())==previous,"Index backup");
+    var marker=Path.Combine(plugins,"MKVRemux.violentmonkey.previous");
+    File.WriteAllText(marker,"none");File.Delete(js);
+    Require(!Inspect().CanRebuild&&Inspect().Message.Contains("also detected"),"Report dual loader in browser mode");
+    Inspect(repair.Fingerprint);Require(!File.Exists(js),"Browser mode never writes web assets");File.Delete(marker);
     File.WriteAllText(index,$"<script src=\"{PluginUpdates.Asset}\" defer></script>");
     File.WriteAllText(js,"old dashboard");
     var before=Check(old);

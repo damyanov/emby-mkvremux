@@ -64,37 +64,67 @@ return function(view){
     if(!data||(body?!data.Message:!data.Latest))throw Error(status+' · Incomplete update response.');
     return data;
  }
- let release;
+ let release,dashboard;
+ function installable(info){
+    if(info?.CanInstall!==true||info.RestartRequired||info.NeedsInstaller)return false;
+    const versions=[info.Latest,info.Installed||$('runningVersion').textContent];
+    if(!versions.every(v=>/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(v)))return false;
+    const [latest,current]=versions.map(v=>v.split('.').map(Number));
+    for(let i=0;i<4;i++){const diff=(latest[i]||0)-(current[i]||0);if(diff)return diff>0;}
+    return false;
+ }
+ async function checkDashboard(){
+    dashboard=null;$('rebuildSlot').hidden=true;$('dashboardCommand').textContent='';
+    $('dashboardStatus').textContent='Checking dashboard integration…';
+    try{
+        dashboard=await get('DashboardIntegration');
+        $('dashboardStatus').textContent=dashboard.Message;
+        $('rebuildSlot').hidden=!dashboard.CanRebuild;
+        if(!dashboard.CanRebuild)$('dashboardCommand').textContent=dashboard.Command||'';
+    }catch(e){$('dashboardStatus').textContent='Dashboard check failed. '+await errorText(e);}
+ }
+ bind('rebuild','click',async()=>{
+    if(!dashboard?.CanRebuild||$('checkUpdate').disabled)return;
+    $('checkUpdate').disabled=$('installUpdate').disabled=$('rebuild').disabled=true;
+    try{
+        if(!await ui.confirm('Rebuild dashboard integration?', 'Back up the current dashboard index and repair '+dashboard.Files.join(', ')+'?', 'Rebuild'))return;
+        const result=await updateRequest('DashboardIntegration/Rebuild',{Fingerprint:dashboard.Fingerprint});
+        $('dashboardStatus').textContent=result.Message;
+        $('rebuildSlot').hidden=true;dashboard=null;
+    }catch(e){$('dashboardStatus').textContent='Rebuild failed. '+await errorText(e);$('dashboardCommand').textContent=dashboard?.Command||'';}
+    finally{$('checkUpdate').disabled=$('installUpdate').disabled=$('rebuild').disabled=false;}
+ });
  function renderUpdate(info){
     release=info;
     $('latestVersion').textContent=' · Latest available version: '+info.Latest;
     $('latestVersion').hidden=false;
     $('updateStatus').textContent='Latest installer: '+info.Installer+'. '+info.Message;
     $('updateNotes').textContent=info.Notes;
-    $('installUpdate').hidden=!info.CanInstall;
+    $('installSlot').hidden=$('installUpdate').hidden=!installable(info);
     $('updateFiles').replaceChildren();
-    if(info.CanInstall)for(const path of info.Files)ui.el($('updateFiles'),'li',path);
+    if(installable(info))for(const path of info.Files)ui.el($('updateFiles'),'li',path);
     $('updateScript').hidden=info.Integration!=='violentmonkey';
     $('updateCommand').textContent=info.Command;
     $('updateRecovery').hidden=!info.NeedsInstaller;
  }
  bind('checkUpdate','click',async()=>{
-    $('checkUpdate').disabled=true;$('installUpdate').hidden=true;$('updateRecovery').hidden=true;
+    release=null;$('checkUpdate').disabled=true;$('installSlot').hidden=$('installUpdate').hidden=true;$('updateRecovery').hidden=true;
     $('updateFiles').replaceChildren();$('updateNotes').textContent='';$('updateStatus').textContent='Checking GitHub Releases…';
     $('latestVersion').hidden=true;
+    const local=checkDashboard();
     try{renderUpdate(await updateRequest('Updates'));}
     catch(e){release=null;$('updateStatus').textContent='Update check failed. '+await errorText(e);}
-    finally{$('checkUpdate').disabled=false;}
+    finally{await local;$('checkUpdate').disabled=false;}
  });
  bind('installUpdate','click',async()=>{
-    const info=release;if(!info?.CanInstall)return;
+    const info=release;if(!installable(info)||$('checkUpdate').disabled)return;
     $('installUpdate').disabled=$('checkUpdate').disabled=true;
     try{
         const message='Install MKVRemux '+info.Latest+'? Files: '+info.Files.join(', ')+'. Restart Emby afterward to activate the update.';
         if(!await ui.confirm('Install plugin update?',message,'Install update'))return;
         $('updateStatus').textContent='Downloading and verifying the release…';
         const result=await updateRequest('Updates/Install',{Release:info.Release,Checksum:info.Checksum});
-        $('updateStatus').textContent=result.Message;$('installUpdate').hidden=true;$('updateFiles').replaceChildren();release=null;
+        $('updateStatus').textContent=result.Message;$('installSlot').hidden=$('installUpdate').hidden=true;$('updateFiles').replaceChildren();release=null;
     }catch(e){$('updateStatus').textContent='Update failed. '+await errorText(e);$('updateRecovery').hidden=false;}
     finally{$('installUpdate').disabled=$('checkUpdate').disabled=false;}
  });

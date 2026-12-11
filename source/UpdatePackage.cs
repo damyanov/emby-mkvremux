@@ -78,8 +78,7 @@ internal static class PluginUpdates {
     internal static UpdateInfo Inspect(StableRelease release, Version running,string plugins,string system,int bundledBuild) {
         var dll=Path.Combine(plugins,"MKVRemux.dll");
         var browser=File.Exists(Path.Combine(plugins,"MKVRemux.violentmonkey.previous"));
-        string web=browser?null:new[]{Path.Combine(system,"dashboard-ui"),Path.Combine(AppContext.BaseDirectory,"dashboard-ui"),
-                          Path.Combine(system,"system","dashboard-ui")}.FirstOrDefault(p=>File.Exists(Path.Combine(p,"index.html")));
+        string web=browser?null:DashboardIntegration.FindWeb(system);
         var mode=browser?"violentmonkey":"web";
         var info=new UpdateInfo{Installed=running.ToString(),Latest=release.Plugin.ToString(),Installer=release.Installer,
             Release=release.Tag,Checksum=release.ZipHash,Notes=release.Notes,Integration=mode,Files=new[]{dll},
@@ -88,7 +87,7 @@ internal static class PluginUpdates {
             if(!browser) {
                 if(web==null)throw new IOException("Could not locate the installed Emby dashboard. Select its directory in the command-line installer.");
                 info.Files=new[]{dll,Path.Combine(web,Asset)};
-                if(!File.ReadAllText(Path.Combine(web,"index.html")).Contains($"src=\"{Asset}\""))
+                if(!DashboardIntegration.Registered(File.ReadAllText(Path.Combine(web,"index.html"))))
                     throw new IOException("Dashboard script registration is missing. Use the installer to check or repair the integration.");
             }
             foreach(var file in info.Files)CheckTarget(file);

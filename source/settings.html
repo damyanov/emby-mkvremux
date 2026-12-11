@@ -4,7 +4,10 @@
 <p>Current plugin version: <strong class="runningVersion"></strong><span class="latestVersion" hidden></span></p>
 <p class="updateStatus fieldDescription" role="status" aria-live="polite"></p>
 <button is="emby-button" type="button" class="checkUpdate raised">Check for updates</button>
-<button is="emby-button" type="button" class="installUpdate raised button-submit" hidden>Install update</button>
+<span class="installSlot" hidden><button is="emby-button" type="button" class="installUpdate raised button-submit" hidden>Install update</button></span>
+<p class="dashboardStatus fieldDescription" role="status"></p>
+<span class="rebuildSlot" hidden><button is="emby-button" type="button" class="rebuild raised">Rebuild dashboard integration</button></span>
+<code class="dashboardCommand"></code>
 <p class="updateNotes"></p><ul class="updateFiles"></ul>
 <p class="updateRecovery" hidden>From the latest extracted release on the Emby host, run <code class="updateCommand"></code></p>
 <a class="updateScript" href="https://github.com/damyanov/emby-mkvremux/releases/latest/download/MKVRemux.user.js" target="_blank" rel="noopener" hidden>Update the Violentmonkey userscript</a>

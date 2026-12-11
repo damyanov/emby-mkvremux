@@ -22,6 +22,7 @@ jobs:
           python3 tests/browser_integration.py
           node tests/presets.js
           node tests/admin-versions.js
+          node tests/dual-loader.js
           node --check dist/MKVRemux.user.js
       - name: Publish release
         env:

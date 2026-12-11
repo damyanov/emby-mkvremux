@@ -1,1 +1,1 @@
-Shows the running plugin version on page load and fixes empty administrator update responses on Emby 4.10.2.0.
+Checks dashboard integration independently of GitHub, repairs web registration with an index backup, and shows Install update only for an eligible newer plugin.
