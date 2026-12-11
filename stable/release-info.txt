@@ -1,6 +1,6 @@
-11
-2.4.7
-1.1.9
-6b794fba8d521d22589bf82ab881ae85cb71027e65363bc05efad8c54129e3d6
-57963d3f54d213d000174692da33bffcdf448dbc12dd870bf1c8c706815d3d43
-Shows checksum progress and finalization, scans saved outputs once per affected folder at the end of each batch, and refreshes file versions when the scan completes.
+12
+2.4.8
+1.1.10
+20ec6b58e60fa70fe6ff107e7a9abbad51911b6089e6b77fe9ab66ce19995141
+785afe4aa7208d21a0f305ad67dcc879464bfa724842a97a01d210e2091136d0
+Shows file lists immediately, previews tracks without full-file hashing, publishes copies before background checksums, and silently refreshes versions with targeted folder scans. Verified deletion reads the file once.

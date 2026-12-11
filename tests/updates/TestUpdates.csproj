@@ -4,5 +4,5 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../../source/UpdatePackage.cs;../../source/DashboardIntegration.cs;../../source/FileChecksum.cs;../../source/BatchScan.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../source/UpdatePackage.cs;../../source/DashboardIntegration.cs;../../source/FileChecksum.cs;../../source/VerifiedFile.cs;../../source/BatchScan.cs" /></ItemGroup>
 </Project>

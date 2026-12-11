@@ -85,7 +85,9 @@ The series action is beside the upper More button and uses the selected season, 
 
 Admins see deletion actions in the track preview for individually verified files with successful MKVRemux job history. Removing an in-place replacement removes the playable file. Deleting a copy removes only that output. The dialog shows the exact path and focuses Cancel. The backend verifies administrator privileges, the job association and the stored file fingerprint again at deletion time.
 
-After successful copy creation, the server notifies Emby and requests a nonrecursive scan of the destination's library folder. The open episode or movie waits for the matching output path to appear in Emby's media sources. The client then refreshes the native item details in place. If Emby has not grouped the copy after five minutes, the page offers Check again. Library locations and Emby's grouping rules determine whether a custom output is eligible to appear as a version.
+Opening a preview lists files and reads track metadata without calculating full-file checksums. Copy mode checks tracks and duration, publishes the file, and calculates SHA-256 in the background. Playback can begin immediately. Delete copy becomes available once the checksum is recorded. If Emby shuts down during this read, the playable copy remains on disk and verified deletion stays unavailable for it. Replacement mode completes its checksum before overwriting the original.
+
+When a job finishes, MKVRemux requests a targeted scan for each affected library folder, including successful outputs from partially failed or canceled batches. The movie or episode page refreshes its version selector in the background as Emby indexes the copy. Library locations and Emby’s grouping rules determine whether a copy appears as a version.
 
 ### Track preview and job history
 

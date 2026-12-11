@@ -120,14 +120,17 @@ public partial class RemuxService : IService, IRequiresRequest {
               Forced=p.TryGetProperty("forced_track",out var f) && f.GetBoolean(), Default=p.TryGetProperty("default_track",out var d) && d.GetBoolean(),
               Detail=type=="video"?Str(p,"pixel_dimensions"):type=="audio"?Str(p,"audio_channels")+" ch":"", Keep=keep==null || keep.Contains(id) || type is not ("audio" or "subtitles")});
         }
-        var info=new FileInfo(path);
-        string fingerprint=JsonSerializer.Serialize(new{path,info.Length,info.LastWriteTimeUtc,tracks=tracks.Select(t=>new{t.Id,t.Name,t.Type,t.Language,t.Codec})});
         if(keep!=null && keep.Any(id=>!tracks.Any(t=>t.Id==id)))throw new ArgumentException("Selected track no longer exists.");
         string status=!tracks.Any(t=>t.Type=="video" && t.Keep)?"Skip: no video":
           tracks.Any(t=>t.Type=="audio") && !tracks.Any(t=>t.Type=="audio" && t.Keep)?"Choose audio":
           tracks.All(t=>t.Keep)?"Already matches":"Ready";
         return new Plan{Tracks=tracks,Status=status,Duration=root.GetProperty("container").GetProperty("properties").GetProperty("duration").GetInt64(),
-            Token=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprint)))};
+            Token=Fingerprint(path,path,tracks)};
+    }
+    static string Fingerprint(string physicalPath,string path,IEnumerable<Track> tracks){
+        var info=new FileInfo(physicalPath);
+        string fingerprint=JsonSerializer.Serialize(new{path,info.Length,info.LastWriteTimeUtc,tracks=tracks.Select(t=>new{t.Id,t.Name,t.Type,t.Language,t.Codec})});
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprint)));
     }
     public async Task<object> Get(Preview req){
         var user=Authorized();
@@ -137,11 +140,11 @@ public partial class RemuxService : IService, IRequiresRequest {
             var options=Preferences(user);
             plan.Destination=Destination(item.Path,options);
             plan.OutputExists=!options.Replace&&File.Exists(plan.Destination);
-            plan.Verified=await Known(item.Path,plan.Token);
+            plan.Verified=RecordedToken(item.Path)?.StartsWith(plan.Token+":",StringComparison.Ordinal)==true;
             if(user.Policy.IsAdministrator) {
                 foreach(var t in RecordedOutputs(req.Id,item.Path)) {
                     try {
-                        if(t.Path==item.Path ? plan.Verified && t.Token.StartsWith(plan.Token+":",StringComparison.Ordinal) : await IsVerified(t))plan.DeleteTargets.Add(t);
+                        if(t.Pending || (t.Path==item.Path ? plan.Verified && t.Token.StartsWith(plan.Token+":",StringComparison.Ordinal) : await MatchesRecordedMetadata(t)))plan.DeleteTargets.Add(t);
                     } catch(Exception e){Audit(user.InternalId,item.Name,"Checking recorded output",e.Message);}
                 }
             }
@@ -185,16 +188,28 @@ public partial class RemuxService : IService, IRequiresRequest {
             }
             args.Add(path);
             using(var group=limits?.Active==true?ResourceGroup.Create(limits,path,destination):null)await Tool.Run(args.ToArray(),cancel,progress,group);
-            lock(Sync){row.Stage="Verifying";row.StagePercent=0;row.Percent=50;}var output=await Tool.Inspect(tmp,null,cancel);
+            lock(Sync){row.Stage="Verifying";row.StagePercent=0;row.Percent=options.Replace?50:98;}var output=await Tool.Inspect(tmp,null,cancel);
             static string Key(Track t)=>JsonSerializer.Serialize(new{t.Type,t.Language,t.Name,t.Codec,t.Detail,t.Forced});
             if(!output.Tracks.Select(Key).SequenceEqual(plan.Tracks.Where(t=>t.Keep).Select(Key))||output.Duration<=0||Math.Abs((double)output.Duration-plan.Duration)>1_000_000_000)
                 throw new IOException("Track or duration verification failed. Original retained.");
-            var digest=await HashFile(tmp,cancel,progress);
+            var digest=options.Replace?await HashFile(tmp,cancel,progress):null;
             if((await Tool.Inspect(path,null,cancel)).Token!=row.Token || options.Replace&&playing())throw new IOException("Source changed or playback started. Original retained.");
             lock(Sync){row.Stage="Finalizing";row.Percent=99;}
             if(!OperatingSystem.IsWindows())File.SetUnixFileMode(tmp,File.GetUnixFileMode(path));
+            var stamp=new FileInfo(tmp);
+            row.OutputLength=stamp.Length;row.OutputModifiedTicks=stamp.LastWriteTimeUtc.Ticks;
             cancel.ThrowIfCancellationRequested();
-            try{File.Move(tmp,destination,options.Replace);}catch(IOException) when(!options.Replace&&File.Exists(destination)){return "Skipped: output exists";}
+            if(!options.Replace){
+                // Keep the handle to the exact output across the rename and background read.
+                var identity=Fingerprint(tmp,destination,output.Tracks);
+                var stream=new FileStream(tmp,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,256*1024,true);
+                try{File.Move(tmp,destination);}
+                catch(IOException) when(File.Exists(destination)){stream.Dispose();return "Skipped: output exists";}
+                catch{stream.Dispose();throw;}
+                StartCopyChecksum(destination,identity,stream,row);
+                return "Copy created";
+            }
+            File.Move(tmp,destination,true);
             try{var fingerprint=await Tool.Inspect(destination);Remember(destination,fingerprint.Token,digest);}
             catch(Exception e){return (options.Replace?"Replaced":"Copy created")+"; verification history unavailable: "+e.Message;}
             return options.Replace?"Replaced":"Copy created";

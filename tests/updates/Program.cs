@@ -11,6 +11,19 @@ try {
     var digest=await FileChecksum.HashFile(input,default,percentages.Add);
     Require(digest==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)),"Checksum compatibility");
     Require(percentages.Count>2&&percentages[^1]==100&&percentages.SequenceEqual(percentages.Distinct().Order()),"Measured verification progress");
+    var deletion=Path.Combine(root,"copy.mkv");
+    File.Copy(input,deletion);
+    try{await VerifiedFile.Remove(deletion,"metadata:"+new string('F',64));throw new Exception("Unverified deletion accepted");}catch(IOException){}
+    Require(File.ReadAllBytes(deletion).SequenceEqual(content),"Restore mismatched copy");
+    await VerifiedFile.Remove(deletion,"metadata:"+digest);
+    Require(!File.Exists(deletion)&&!Directory.GetFiles(root,".mkvremux-delete-*").Any(),"Verified deletion complete");
+    var temp=Path.Combine(root,"remux.tmp");File.Copy(input,temp);
+    using(var handle=new FileStream(temp,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
+        File.Move(temp,deletion);
+        Require(File.Exists(deletion),"Copy published before checksum");
+        using var playback=File.OpenRead(deletion);
+        Require(Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(handle))==digest,"Hash verified output handle after publication");
+    }
     using var cancel=new CancellationTokenSource();
     try{await FileChecksum.HashFile(input,cancel.Token,_=>cancel.Cancel());throw new Exception("Hash ignored cancellation");}catch(OperationCanceledException){}
     var results=new[]{("a/1.mkv","Copy created"),("a/2.mkv","Replaced"),("b/3.mkv","Copy created; verification history unavailable"),

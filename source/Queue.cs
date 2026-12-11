@@ -28,6 +28,8 @@ public class JobFile : Apply {
     public string Name {get;set;} public string Destination {get;set;}
     public string Status {get;set;}="Pending";public string Stage {get;set;}="Queued";
     public bool NeedsScan {get;set;}
+    public string ChecksumStatus {get;set;}
+    public long OutputLength {get;set;} public long OutputModifiedTicks {get;set;}
     public int StagePercent {get;set;} public int Percent {get;set;} public DateTime? Ended {get;set;}
 }
 public class Job {
@@ -57,6 +59,7 @@ public partial class RemuxService {
         if(history!=null)return;
         var list=Read<List<Job>>("jobs.json");
         foreach(var j in list){
+            foreach(var r in j.Files.Where(r=>r.ChecksumStatus=="Pending"))r.ChecksumStatus="Interrupted";
             foreach(var r in j.Files.Where(r=>r.Status is "Running" or "Pending"))r.Status="Interrupted";
             if(j.Status is "Running" or "Pending" or "Paused")j.Status=j.Files.Any(f=>f.Status=="Interrupted")?"Interrupted":"Finished";
         }
@@ -72,9 +75,11 @@ public partial class RemuxService {
         if(!Path.IsPathFullyQualified(o.Directory)||!Directory.Exists(o.Directory))throw new ArgumentException("Choose an existing absolute output folder.");
         if(!u.Policy.IsAdministrator && !string.Equals(Path.GetFullPath(o.Directory),Plugin.Current.Configuration.SharedOutputDirectory,StringComparison.Ordinal))throw new UnauthorizedAccessException("Choose the admin-approved output folder.");
     }
+    static string RecordedToken(string path){
+        lock(Sync){known??=Read<Dictionary<string,string>>("verified.json");return known.GetValueOrDefault(path);}
+    }
     static async Task<bool> Known(string path,string token,CancellationToken cancel=default){
-        string identity;
-        lock(Sync){known??=Read<Dictionary<string,string>>("verified.json");identity=known.GetValueOrDefault(path);}
+        var identity=RecordedToken(path);
         if(identity==null||!identity.StartsWith(token+":",StringComparison.Ordinal))return false;
         return identity==(token+":"+await HashFile(path,cancel));
     }
@@ -160,11 +165,14 @@ public partial class RemuxService {
                     j.Status=f.Status="Running";c=new();running[j.Ticket]=c;Save();}
                 string result;
                 try{result=await Execute(j,f,c.Token,n=>{
-                    lock(Sync){f.StagePercent=n;f.Percent=f.Stage=="Verifying"?50+n*49/100:n/2;}
+                    lock(Sync){f.StagePercent=n;f.Percent=f.Stage=="Verifying"?50+n*49/100:j.Options.Replace?n/2:n*98/100;}
                 });}catch(OperationCanceledException){result="Aborted";}
                 catch(Exception e){result="Failed";Audit(j.Owner,f.Name,f.Stage,e.Message,j.Ticket);}
                 lock(Sync){running.Remove(j.Ticket);c.Dispose();if(result=="Aborted"){f.Status=j.Status=="Canceled"?"Canceled":"Pending";f.Percent=0;}
-                    else{f.Status=result;f.Ended=DateTime.UtcNow;f.NeedsScan=BatchScan.Saved(result);if(result!="Failed")f.Percent=100;}DispatchScans(j);Save();}
+                    else{f.Status=result;f.Ended=DateTime.UtcNow;f.NeedsScan=BatchScan.Saved(result);if(result!="Failed")f.Percent=100;}
+                    if(j.Status=="Running"&&!j.Files.Any(x=>x.Status=="Pending"))
+                        j.Status=j.Files.Any(x=>x.Status=="Failed")?"Failed":"Finished";
+                    DispatchScans(j);Save();}
             }
         }catch(Exception e){lock(Sync){working=false;}Console.Error.WriteLine("MKVRemux worker: "+e);}
     }

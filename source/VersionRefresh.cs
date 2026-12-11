@@ -76,20 +76,34 @@ public partial class RemuxService {
             });
         }
     }
-    static readonly SemaphoreSlim scanGate=new(1,1);
+    static readonly Dictionary<string,Task> folderScans=new(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
     async Task ScanFolder(long itemId,string[] paths){
-        await scanGate.WaitAsync();
+        var dir=Path.GetDirectoryName(paths[0]);
+        var completion=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task previous;
+        lock(folderScans){folderScans.TryGetValue(dir,out previous);folderScans[dir]=completion.Task;}
         try{
-            var dir=Path.GetDirectoryName(paths[0]);
+            if(previous!=null)await previous;
             var folder=library.FindByPath(dir,true) as Folder;
             if(folder==null){
                 var original=library.GetItemById(itemId);
                 if(original!=null && Path.GetDirectoryName(original.Path)==dir)folder=original.GetParent() as Folder;
             }
             if(folder==null){monitor.ReportFileSystemChanged(dir);return;}
-            var options=new MetadataRefreshOptions(fileSystem){Recursive=false,RefreshPaths=paths};
-            await folder.ValidateChildren(new Progress<double>(),CancellationToken.None,options,false);
-        }finally{scanGate.Release();}
+            var options=new MetadataRefreshOptions(fileSystem){Recursive=false,RefreshPaths=new[]{dir}.Concat(paths).Distinct().ToArray()};
+            try{await folder.ValidateChildren(new Progress<double>(),CancellationToken.None,options,false);}
+            catch{
+                monitor.ReportFileSystemChanged(dir);
+                throw;
+            }
+            // Some libraries return before inserting a new version. Submit a
+            // folder notification if a published file is still absent from the index.
+            if(paths.Any(path=>File.Exists(path)&&library.FindByPath(path,false)==null))
+                monitor.ReportFileSystemChanged(dir);
+        }finally{
+            lock(folderScans){if(folderScans[dir]==completion.Task)folderScans.Remove(dir);}
+            completion.TrySetResult();
+        }
     }
     void RefreshCopyFolder(long itemId,string output,long owner,string name,Guid ticket){
         _=Task.Run(async()=>{

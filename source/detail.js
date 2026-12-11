@@ -165,10 +165,13 @@ async function preview(item,view,sourceId){
     try{
         ctx=await get('Context');files=await get('List/'+item.Id+(sourceId?'?SourceId='+encodeURIComponent(sourceId):''));
         const preset=JSON.parse(ctx.Presets||'[]').find(p=>p.name===ctx.Active)||{audio:'*',subtitles:'*'};
-        for(const file of files){if(!d.open)return;
+        const entries=files.map(file=>{
+            const container=el(list,season?'details':'section');
+            return {file,container,summary:el(container,season?'summary':'h3',file.Name),path:el(container,'small')};
+        });
+        for(const {file,container,summary,path} of entries){if(!d.open)return;
             if(season)label.textContent='Reading tracks… '+(rows.length+1)+' of '+files.length;
             const plan=await get('Plan/'+file.Id);if(!d.open)return;
-            const container=el(list,season?'details':'section'),summary=el(container,season?'summary':'h3'),path=el(container,'small');
             const keep=presetTracks(plan.Tracks,preset);
             const r={id:file.Id,name:file.Name,plan,keep,summary,path};rows.push(r);
             if(ctx.Admin)for(const target of plan.DeleteTargets||[]){
@@ -212,6 +215,22 @@ async function preview(item,view,sourceId){
                         if(!deleted)del.textContent=action+'…';
                     }
                 });
+                if(target.Pending){
+                    del.disabled=true;del.title='Available after the background checksum finishes.';
+                    const check=async()=>{
+                        if(!d.open||!del.isConnected)return;
+                        try{
+                            const targets=await get('DeleteTargets/'+r.id);
+                            const match=targets.find(t=>t.Path===target.Path&&t.Ticket===target.Ticket);
+                            if(!match){del.remove();return;}
+                            if(!match.Pending&&match.Token&&!busy){
+                                Object.assign(target,match);del.disabled=false;del.title='';return;
+                            }
+                        }catch{/* Retry while this preview is open. */}
+                        if(d.open)setTimeout(check,3000);
+                    };
+                    setTimeout(check,3000);
+                }
             }
             let trackList;
             function tracks(){
@@ -237,7 +256,8 @@ async function preview(item,view,sourceId){
                 }
                 draw();
             }
-            if(season)container.ontoggle=()=>{if(container.open)tracks();};else tracks();
+            if(season)container.ontoggle=()=>{if(container.open)tracks();};
+            if(!season||container.open)tracks();
             update();
         }
         loaded=true;update();if(!rows.length)note.textContent='No local MKV files found.';cfg.disabled=false;
@@ -251,7 +271,6 @@ let versionWatch=null;
 function stopVersionWatch(){
     if(!versionWatch)return;
     clearTimeout(versionWatch.timer);
-    versionWatch.label?.remove();
     versionWatch=null;
 }
 function watchVersion(view,button,itemId,ticket){
@@ -259,26 +278,23 @@ function watchVersion(view,button,itemId,ticket){
     if(!ticket){stopVersionWatch();return;}
     if(versionWatch?.identity===identity && versionWatch.view===view && versionWatch.button===button)return;
     stopVersionWatch();
-    const label=document.createElement('span');
-    label.setAttribute('role','status');
-    label.style.cssText='align-self:center;font-size:.85em;margin-inline:.6em';
-    button.after(label);
-    const state={identity,view,button,label,timer:null,started:Date.now()};
+    const state={identity,view,button,timer:null,started:Date.now()};
     versionWatch=state;
     const visible=()=>versionWatch===state && view.isConnected && button.offsetWidth &&
         String(view.controller?.currentItem?.Id)===String(itemId) &&
         new URLSearchParams(location.hash.split('?')[1]).get('id')===String(itemId);
-    function done(){label.remove();}
-    let waiting='Copy saved · updating version list…';
-    let awaitScan=false;
-    label.textContent=waiting;
+    let awaitScan=false,refreshedAfterScan=false;
     async function poll(){
         if(!visible()){if(versionWatch===state)stopVersionWatch();return;}
         try{
             const result=await get('IndexedVersion/'+itemId+'/'+ticket+(awaitScan?'?Wait=true':''));
             awaitScan=!!result.Scanning;
             if(!visible())return;
-            if(result.Removed)waiting='Copy deleted · waiting for Emby to update versions';
+            if(!result.Removed&&!result.Scanning&&!result.SourceId&&!refreshedAfterScan){
+                await view.controller.refreshData();
+                refreshedAfterScan=true;
+                if(!visible())return;
+            }
             if(result.Removed?!result.SourceId:result.SourceId){
                 const selector=()=>view.querySelector('.selectSource');
                 const ready=()=>{
@@ -301,16 +317,10 @@ function watchVersion(view,button,itemId,ticket){
                         }
                     }
                 }
-                if(ready()){done();return;}
+                if(ready())return;
             }
         }catch(e){awaitScan=false;if(!visible())return;}
-        if(Date.now()-state.started>=300000){
-            label.textContent=waiting+'. ';
-            const retry=document.createElement('button');retry.type='button';retry.className='button-link emby-button';
-            retry.textContent='Check again';retry.onclick=()=>{state.started=Date.now();label.textContent=waiting;poll();};
-            label.append(retry);return;
-        }
-        label.textContent=waiting;
+        if(Date.now()-state.started>=900000)return;
         state.timer=setTimeout(poll,awaitScan?0:Date.now()-state.started<30000?2500:6000);
     }
     poll();

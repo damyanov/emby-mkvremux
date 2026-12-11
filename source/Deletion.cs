@@ -10,12 +10,16 @@ public class DeleteVerified : IReturn<DeletionResult> {
     public Guid Ticket { get; set; }
     public string Token { get; set; }
 }
+[Authenticated(Roles="Admin"), Route("/MKVRemux/DeleteTargets/{Id}","GET")]
+public class GetDeleteTargets : IReturn<List<DeleteTarget>> { public long Id {get;set;} }
 public class DeletionResult : Outcome { public string OriginalItemId {get;set;} public Guid Notice {get;set;} }
 public class DeleteTarget {
     public Guid Ticket { get; set; }
     public string Token { get; set; }
     public string Path { get; set; }
     public bool Replace { get; set; }
+    public bool Pending {get;set;}
+    internal long Length {get;set;} internal long ModifiedTicks {get;set;}
 }
 public partial class RemuxService {
     static readonly SemaphoreSlim MediaChange = new(1,1);
@@ -29,31 +33,25 @@ public partial class RemuxService {
                 foreach(var file in job.Files) {
                     var path=file.Destination;
                     if(path==null || (file.Id!=id && path!=source) || file.Status is not ("Replaced" or "Copy created") || !seen.Add(path))continue;
+                    if(file.ChecksumStatus=="Pending"){targets.Add(new(){Ticket=job.Ticket,Path=path,Pending=true});continue;}
+                    if(file.ChecksumStatus is "Failed" or "Interrupted")continue;
                     if(known.TryGetValue(path,out var token) && token.Contains(':'))
-                        targets.Add(new(){Ticket=job.Ticket,Path=path,Token=token,Replace=file.Status=="Replaced"});
+                        targets.Add(new(){Ticket=job.Ticket,Path=path,Token=token,Length=file.OutputLength,ModifiedTicks=file.OutputModifiedTicks,Replace=file.Status=="Replaced"});
                 }
             return targets;
         }
     }
-    static async Task<bool> IsVerified(DeleteTarget target) {
+    public object Get(GetDeleteTargets req){
+        var user=Authorized();
+        if(!user.Policy.IsAdministrator)throw new UnauthorizedAccessException("Administrator access required.");
+        return RecordedOutputs(req.Id,FileItem(req.Id,user).Path);
+    }
+    static async Task<bool> MatchesRecordedMetadata(DeleteTarget target) {
         var info=new FileInfo(target.Path);
         if(!info.Exists || info.LinkTarget!=null)return false;
+        if(target.ModifiedTicks!=0)return info.Length==target.Length&&info.LastWriteTimeUtc.Ticks==target.ModifiedTicks;
         var plan=await Tool.Inspect(target.Path);
-        return target.Token==plan.Token+":"+await HashFile(target.Path,default);
-    }
-    static async Task RemoveVerifiedBytes(DeleteTarget target) {
-            // Reserve the directory entry, then check the actual reserved bytes before unlinking it.
-            var reserved=Path.Combine(Path.GetDirectoryName(target.Path),".mkvremux-delete-"+Guid.NewGuid().ToString("N")+".tmp");
-            File.Move(target.Path,reserved);
-            try {
-                if(new FileInfo(reserved).LinkTarget!=null || !target.Token.EndsWith(":"+await HashFile(reserved,default),StringComparison.Ordinal))
-                    throw new IOException("File changed before deletion.");
-                File.Delete(reserved);
-            } catch {
-                if(!File.Exists(target.Path))File.Move(reserved,target.Path);
-                else throw new IOException("File changed during deletion. Preserved at "+reserved);
-                throw;
-            }
+        return target.Token?.StartsWith(plan.Token+":",StringComparison.Ordinal)==true;
     }
     public async Task<object> Post(DeleteVerified req) {
         var user=Caller;
@@ -62,7 +60,7 @@ public partial class RemuxService {
         await MediaChange.WaitAsync();
         try {
             var target=RecordedOutputs(req.Id,item.Path).SingleOrDefault(t=>t.Ticket==req.Ticket && t.Token==req.Token);
-            if(target==null || !await IsVerified(target))throw new IOException("The file no longer matches the verified remux.");
+            if(target==null || target.Pending || !await MatchesRecordedMetadata(target))throw new IOException("The file no longer matches the verified remux.");
             if(sessions.Sessions.Any(s=>s.NowPlayingItem?.Path==target.Path) || target.Path==item.Path && Playing(item))
                 throw new IOException("The file is currently playing.");
             long anchorId=req.Id;
@@ -78,7 +76,7 @@ public partial class RemuxService {
                     if(other!=null)anchorId=other.InternalId;
                 }
             }
-            await RemoveVerifiedBytes(target);
+            await VerifiedFile.Remove(target.Path,target.Token);
             lock(Sync){known.Remove(target.Path);Write("verified.json",known);}
             var result=new DeletionResult{Message="Deleted verified file"};
             if(!target.Replace){
