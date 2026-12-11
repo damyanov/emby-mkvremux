@@ -145,6 +145,7 @@ function renderJob(p,j,onRefresh,allowClear=false){const title=el(p,'strong',j.N
     });
 }
 const css=el(document.head,'style');css.textContent='.mkv-dialog{color:CanvasText;background:Canvas;border:1px solid #8886;border-radius:1em;padding:0;width:min(52em,94vw);max-height:92dvh}.mkv-dialog::backdrop{background:#0009}.mkv-dialog header,.mkv-dialog footer,.mkv-dialog main{padding:.8em 1.2em}.mkv-dialog header,.mkv-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:.7em;border-bottom:1px solid #8885}.mkv-dialog footer{border-top:1px solid #8885;justify-content:flex-end}.mkv-dialog h2{margin:0}.mkv-dialog main{max-height:60dvh;overflow:auto}.mkv-dialog label{display:block;margin:.4em 0}.mkv-dialog input,.mkv-dialog select{font:inherit;max-width:100%;accent-color:#58b74e}.mkv-dialog small,.mkv-dialog p{overflow-wrap:anywhere}.mkv-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere}.mkv-dialog details{border-top:1px solid #8885;padding:.5em 0}.mkv-dialog progress,.mkvJob progress{width:100%;accent-color:#58ba50}.mkv-group{max-height:18dvh;overflow:auto;overscroll-behavior:contain;border-block:1px solid #8885}';
+css.textContent+='.mkv-reading{display:flex;align-items:center;gap:.55em}.mkv-spinner{width:1em;height:1em;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:mkv-spin .8s linear infinite}@keyframes mkv-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.mkv-spinner{animation:none}}';
 css.textContent+='.mkv-track{display:flex;align-items:center;gap:.8em;width:100%;border:0;border-bottom:1px solid #8883;background:transparent;color:inherit;text-align:start;font:inherit;padding:.62em .2em}.mkv-track:enabled{cursor:pointer}.mkv-track:focus-visible{outline:2px solid currentColor;outline-offset:-2px}.mkv-track span:nth-child(2){overflow-wrap:anywhere;min-width:0}.mkv-track small{margin-inline-start:auto}.mkv-track .keep,.mkv-track .remove{display:grid;place-items:center;flex:none;width:1.55em;height:1.55em;border-radius:.28em;color:white;font-weight:700;background:#398a3a}.mkv-track .remove{background:#bc4545}';
 css.textContent+='.mkv-settings[open]{display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden}.mkv-settings header,.mkv-settings footer{flex:none}.mkv-settings main{box-sizing:border-box;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}.mkv-settings [hidden]{display:none!important}.mkv-settings label,.mkv-settings button,.mkv-settings h2,.mkv-settings h3,.mkv-settings small,.mkv-settings main>p{user-select:none}.mkv-settings input:not([type=checkbox]){user-select:text}.mkv-settings .mkv-field{display:block;position:static;transform:none;width:100%;box-sizing:border-box;min-height:2.8em;padding:.5em .7em;border:1px solid #8887;border-radius:.3em;background:Canvas;color:CanvasText}.mkv-settings .mkv-field:focus-visible{outline:2px solid #59b64f}.mkv-settings .mkv-setting-check{display:flex;align-items:center;gap:.55em;min-height:2.1em;cursor:pointer}.mkv-settings .mkv-setting-check input{position:static;transform:none;appearance:auto;width:1.55em;height:1.55em;margin:0;accent-color:#52ac49}.mkv-settings .inputContainer,.mkv-settings .selectContainer{position:static;margin:.6em 0;transform:none}';
 window.MKVRemuxUI={get,post,error,el,button,modal,checkbox,confirm,settings,logs,clearable,renderJob,fraction,terminal};
@@ -179,12 +180,27 @@ function availability(b,reason){
 }
 function canonical(code){try{return Intl.getCanonicalLocales(code.trim())[0].toLowerCase();}catch{return code.trim().toLowerCase();}}
 function matches(rule,lang){if(rule==='*')return true;const tag=canonical(lang||'und');return (rule||'').split(',').some(s=>{const code=canonical(s);return tag===code||tag.startsWith(code+'-');});}
+function presetTracks(tracks,preset){
+    const counts={audio:0,subtitles:0};
+    for(const track of tracks)if(['audio','subtitles'].includes(track.Type))counts[track.Type]++;
+    return new Set(tracks.filter(track=>{
+        const type=track.Type;
+        if(type!=='audio'&&type!=='subtitles')return true;
+        if(type==='subtitles'&&preset.subtitles==='none')return false;
+        if(preset.keepOnlyTrack!==false&&counts[type]===1)return true;
+        if(type==='audio'&&preset.keepUndAudio!==false&&matches('und',track.Language))return true;
+        return matches(preset[type],track.Language)||(type==='subtitles'&&preset.forced&&track.Forced);
+    }).map(track=>track.Id));
+}
 function ticket(){const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');}
 function displayName(i){return i.Type==='Episode'?i.SeriesName+' · S'+i.ParentIndexNumber+'E'+i.IndexNumber+' · '+i.Name:i.Type==='Season'?(i.SeriesName||'')+' · '+i.Name:i.Name;}
 async function preview(item){
     if(document.querySelector('[data-mkv-preview]'))return;
     const {d,h,m,f}=modal('Remux · '+displayName(item));d.dataset.mkvPreview='1';
-    const note=el(m,'p','Reading tracks…'),list=el(m,'div'),rows=[];let ctx,files=[],loaded=false,busy=false;
+    const loading=el(m,'p','','mkv-reading');loading.setAttribute('role','status');
+    el(loading,'span','','mkv-spinner').setAttribute('aria-hidden','true');
+    const label=el(loading,'span','Reading tracks…');
+    const note=el(m,'p'),list=el(m,'div'),rows=[];let ctx,files=[],loaded=false,busy=false;
     const season=item.Type==='Season',id=ticket();button(f,'Close',()=>d.close());
     const why=r=>r.plan.OutputExists?'Output exists':r.plan.Tracks.some(t=>t.Type==='audio')&&!r.plan.Tracks.some(t=>t.Type==='audio'&&r.keep.has(t.Id))?'Choose audio':
         r.keep.size===r.plan.Tracks.length?(r.plan.Verified?'Previously remuxed':ctx.Options.Rebuild?'':'Tracks already match'):'';
@@ -207,9 +223,11 @@ async function preview(item){
     try{
         ctx=await get('Context');files=await get('List/'+item.Id);
         const preset=JSON.parse(ctx.Presets||'[]').find(p=>p.name===ctx.Active)||{audio:'*',subtitles:'*'};
-        for(const file of files){if(!d.open)return;const plan=await get('Plan/'+file.Id);if(!d.open)return;
+        for(const file of files){if(!d.open)return;
+            if(season)label.textContent='Reading tracks… '+(rows.length+1)+' of '+files.length;
+            const plan=await get('Plan/'+file.Id);if(!d.open)return;
             const container=el(list,season?'details':'section'),summary=el(container,season?'summary':'h3'),path=el(container,'small');
-            const keep=new Set(plan.Tracks.filter(t=>!['audio','subtitles'].includes(t.Type)||matches(preset[t.Type],t.Language)||t.Type==='subtitles'&&preset.forced&&t.Forced).map(t=>t.Id));
+            const keep=presetTracks(plan.Tracks,preset);
             const r={id:file.Id,name:file.Name,plan,keep,summary,path};rows.push(r);
             if(ctx.Admin)for(const target of plan.DeleteTargets||[]){
                 const action=target.Replace?'Delete remuxed source':'Delete copy';
@@ -248,7 +266,7 @@ async function preview(item){
             update();
         }
         loaded=true;update();if(!rows.length)note.textContent='No local MKV files found.';cfg.disabled=false;
-    }catch(e){note.textContent='Preview failed · '+await error(e);availability(go,note.textContent);}
+    }catch(e){note.textContent='Preview failed · '+await error(e);availability(go,note.textContent);}finally{loading.remove();}
 }
 async function progress(j){const {d,m,f}=modal('Remux progress');button(f,'Close',()=>d.close());
     async function paint(){clearTimeout(timer);if(!d.open)return;try{const current=(await get('Jobs')).find(x=>String(x.Ticket).replace(/-/g,'')===String(j.Ticket).replace(/-/g,''));if(!d.open||!current)return;const open=m.querySelector('details')?.open;m.replaceChildren();renderJob(m,current,paint);m.querySelector('details').open=!!open;if(!terminal(current))timer=setTimeout(paint,1300);}catch(e){m.textContent=await error(e);}}

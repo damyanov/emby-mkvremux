@@ -22,7 +22,7 @@ After an Emby update, verify compatibility, then choose **4** to repair the web 
 On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
 
 ```sh
-git clone --branch v2.4.0-r2 https://github.com/damyanov/emby-mkvremux.git
+git clone --branch v2.4.1-r3 https://github.com/damyanov/emby-mkvremux.git
 cd emby-mkvremux
 sh install.sh
 ```
@@ -45,8 +45,8 @@ For a DLL-only CLI installation, run `sh install.sh --install --integration viol
 1. Copy the ZIP to the Emby host. Extract it and open a terminal in the folder containing `install.py`. For example, with unzip you can use:
 
    ```sh
-   unzip MKVRemux-linux.zip -d MKVRemux-2.4.0
-   cd MKVRemux-2.4.0
+   unzip MKVRemux-linux.zip -d MKVRemux-2.4.1
+   cd MKVRemux-2.4.1
    ```
 
 2. Check the package and identify the installation. These shell examples also work with **python3 install.py** in place of **sh install.sh**:
@@ -75,7 +75,7 @@ For a DLL-only CLI installation, run `sh install.sh --install --integration viol
 
 ## Upgrade or roll back an automatic installation
 
-Upgrade using menu option **3** or the command-line installation steps. Existing 2.4.0 installations already have this plugin version. Keep the extracted installer for rollback.
+Upgrade using menu option **3** or the command-line installation steps. After updating from 2.4.0, hard-reload Emby Web or update the browser userscript. Keep the extracted installer for rollback.
 
 To roll back, stop Emby, replace **--install** in your install command with **--remove**, then start Emby and hard-reload the page. The installer restores the previous plugin DLL when available and removes this version’s dashboard integration. An Emby Server upgrade may replace the dashboard files. Verify compatibility before reapplying the integration.
 
@@ -110,7 +110,7 @@ To undo a manual installation, stop Emby. Restore the DLL and versioned JavaScri
 
 ## After an Emby Server update
 
-An Emby update may replace its dashboard index or JavaScript files while the plugin DLL remains in the data directory. MKVRemux 2.4.0 was built for **Emby Server 4.10.2.0**. Compatibility with a newer server requires verification.
+An Emby update may replace its dashboard index or JavaScript files while the plugin DLL remains in the data directory. MKVRemux 2.4.1 was built for **Emby Server 4.10.2.0**. Compatibility with a newer server requires verification.
 
 1. Before updating, record the working versions and keep a backup of your Emby configuration and MKVRemux package.
 2. After updating, check that MKVRemux loads under **Dashboard → Plugins**, test the `mkvmerge` path and open a track preview. If both checks pass, no installation action is needed.

@@ -4,7 +4,8 @@ const id='7a139018-f83e-4e16-ad71-b689576faa9d';
 const types=['audio','subtitles'];
 const POPULAR='en cmn hi es arb fr bn pt ru id ur de ja pcm arz mr vi te ha tr pnb sw tl ta yue wuu pes ko th jv it gu apc am kn bho apd yo cjy nan pl my arq hak ln ary ory uk hsn ml sd pa su ig prs npi zsm uzn zu aec pbu gaz skr nl so ro as gan pbt ceb kk mag ars si acm xh km af fuv mai wo kmr hne rw tts ny bm sn azb tn nso bar ht ug st el sv ctg rn dyu dcc vjk lg ayn aeb cs ktu acw acq hu sck hae wes ayp mos mnp syl ibb swc rkt cdo ti tg he gax azj afb ts ak bgc knc ca ilo shu ki sr suk kng bg sat kab rwr nod umb tk mad kri plt sk fub'.split(' ');
 const labels={video:'Video',audio:'Audio',subtitles:'Subtitles'};
-const neutral={name:'Keep all',video:'*',audio:'*',subtitles:'*',forced:false};
+const defaults={keepUndAudio:true,keepOnlyTrack:true};
+const neutral={...defaults,name:'Keep all',video:'*',audio:'*',subtitles:'*',forced:false};
 const tag=/^[a-z]{2,3}(-[a-z0-9]+)*$/i;
 function validate(p){
     if(!p||typeof p.name!=='string'||!p.name.trim())throw Error('Enter a preset name.');
@@ -13,15 +14,16 @@ function validate(p){
         if(typeof rule!=='string'||!(rule==='*'||(k==='subtitles'&&rule==='none')||rule.split(',').every(t=>tag.test(t.trim()))))
             throw Error('Choose a valid '+k+' language rule.');
     }
+    for(const key of Object.keys(defaults))if(key in p&&typeof p[key]!=='boolean')throw Error('Invalid preset setting: '+key);
     if(typeof p.forced!=='boolean')throw Error('Invalid forced subtitle setting.');
 }
 function download(p){
     validate(p);
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({...defaults,...p},null,2)],{type:'application/json'}));
     a.download=p.name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
-function stored(cfg){const all=JSON.parse(cfg.Presets||'[]').filter(p=>p.name!=='Keep all');return [neutral,...all];}
+function stored(cfg){const all=JSON.parse(cfg.Presets||'[]').filter(p=>p.name!=='Keep all');return [neutral,...all.map(p=>({...defaults,...p}))];}
 async function errorText(error){
     let message=error.message||error.statusText||String(error);
     if(typeof error.text==='function'){
@@ -77,6 +79,8 @@ return function(view){
     '<div class="selectContainer"><select is="emby-select" class="mode" label="Language selection"></select></div></div>'+
     '<section class="picker"><label style="display:flex;justify-content:space-between;align-items:center">Show all languages<input class="allLang" type="checkbox" role="switch"></label><div class="inputContainer"><input is="emby-input" class="search" type="search" label="Search languages" placeholder="Language name or code"></div>'+
     '<p class="langCount fieldDescription" aria-live="polite"></p><div class="results" tabindex="0" role="region" aria-label="Languages" style="height:clamp(7em,35dvh,26em);margin:.7em 0;border-block:1px solid #8886;overflow-y:scroll;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain"></div></section>'+
+    '<label class="checkboxContainer"><input is="emby-checkbox" class="undAudio" type="checkbox"><span>Keep audio tracks with undetermined language (und)</span></label>'+
+    '<label class="checkboxContainer"><input is="emby-checkbox" class="onlyTrack" type="checkbox"><span>Keep the only track of each type</span></label>'+
     '<label class="checkboxContainer"><input is="emby-checkbox" class="forced" type="checkbox"><span>Always keep forced subtitles</span></label>'+
     '<h3>Tracks to keep</h3><div class="summary"></div><p class="feedback" aria-live="polite"></p>'+
     '</div><footer style="padding:.8em 1.8em"><button is="emby-button" class="save raised button-submit" style="display:flex;align-items:center;justify-content:center;text-align:center;width:100%;margin-inline:0;box-sizing:border-box">Save and activate</button></footer>';
@@ -86,6 +90,7 @@ return function(view){
     const el=s=>d.querySelector('.'+s);
     d.querySelector('h2').textContent=title;
     el('name').value=initial.name;el('forced').checked=initial.forced;
+    el('undAudio').checked=initial.keepUndAudio!==false;el('onlyTrack').checked=initial.keepOnlyTrack!==false;
     const entries=[],byCode=new Map();
     function add(name,codes){
         const key=codes[0].toLowerCase();if(byCode.has(key))return;
@@ -115,15 +120,15 @@ return function(view){
                 parts.push((names.join(' + ')||'Selected')+' '+k);
             }
         }
-        if(el('forced').checked)parts.push('Include forced subtitles');
+        if(state.subtitles.mode!=='none'&&el('forced').checked)parts.push('Include forced subtitles');
         el('name').value=parts.join(' · ')||'Keep all tracks';
     }
     el('name').oninput=()=>{autoName=!el('name').value.trim();updateName();};
     function summarize(){
-        updateName();
+        updateName();el('forced').disabled=state.subtitles.mode==='none';
         el('summary').replaceChildren(...types.map(k=>{
             const {mode,chosen}=state[k],line=document.createElement('div');
-            line.textContent=labels[k]+': '+(mode==='all'?'All':mode==='none'?'None':[...chosen].map(([key])=>byCode.get(key).name).join(', ')||'Choose languages')+(k==='subtitles'&&el('forced').checked?' · include forced subtitles':'');return line;
+            line.textContent=labels[k]+': '+(mode==='all'?'All':mode==='none'?'None':[...chosen].map(([key])=>byCode.get(key).name).join(', ')||'Choose languages')+(k==='audio'&&mode==='selected'&&el('undAudio').checked?' · include undetermined':'')+(mode==='selected'&&el('onlyTrack').checked?' · keep sole track':'')+(k==='subtitles'&&mode!=='none'&&el('forced').checked?' · include forced subtitles':'');return line;
         }));
     }
     function renderList(){
@@ -175,9 +180,9 @@ return function(view){
     el('type').onchange=()=>{type=el('type').value;el('search').value='';renderType();};
     el('mode').onchange=()=>{state[type].mode=el('mode').value;renderType();};
     el('search').oninput=el('allLang').onchange=renderList;
-    el('forced').onchange=summarize;
+    el('undAudio').onchange=el('onlyTrack').onchange=el('forced').onchange=summarize;
     function draft(){
-        const p={video:'*',name:el('name').value.trim(),forced:el('forced').checked};
+        const p={video:'*',name:el('name').value.trim(),forced:el('forced').checked,keepUndAudio:el('undAudio').checked,keepOnlyTrack:el('onlyTrack').checked};
         for(const k of types){const st=state[k];p[k]=st.mode==='all'?'*':st.mode==='none'?'none':[...st.chosen.values()].join(',');}
         validate(p);return p;
     }
@@ -187,7 +192,7 @@ return function(view){
         el('save').disabled=true;
         try{
             const p=draft(),cfg=await ApiClient.getPluginConfiguration(id);
-            if(p.name==='Keep all'&&(p.audio!=='*'||p.subtitles!=='*'||p.forced))throw Error('Choose a different name. Keep all is the built-in preset.');
+            if(p.name==='Keep all'&&(p.audio!=='*'||p.subtitles!=='*'||p.forced||!p.keepUndAudio||!p.keepOnlyTrack))throw Error('Choose a different name. Keep all is the built-in preset.');
             const all=stored(cfg);cfg.Presets=JSON.stringify([...all.filter(x=>x.name!==p.name),p]);cfg.Active=p.name;
             await ApiClient.updatePluginConfiguration(id,cfg);await load();helper.close(d);
             $('notice').textContent='Saved and active: '+p.name;

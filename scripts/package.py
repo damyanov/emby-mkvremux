@@ -13,7 +13,7 @@ assert plugin == metadata['version']
 for name, digest in metadata['sha256'].items():
     assert hashlib.sha256((root/name).read_bytes()).hexdigest() == digest, name
 userscript = 'MKVRemux.user.js'
-entrypoint = (root/'mkvremux-{}.js'.format(plugin)).read_bytes()
+entrypoint = (root/metadata['dashboard']).read_bytes()
 metadata_block = '''// ==UserScript==
 // @name        MKVRemux for Emby
 // @namespace   https://github.com/damyanov/emby-mkvremux

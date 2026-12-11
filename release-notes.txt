@@ -1,1 +1,1 @@
-Adds a DLL-only Violentmonkey installation, a downloadable userscript, and Git clone instructions.
+Adds default-on preset options for undetermined audio and sole tracks, and shows loading progress while reading tracks.

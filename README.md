@@ -15,7 +15,7 @@ Run **sh install.sh** or **python3 install.py** from the extracted directory for
 On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
 
 ```sh
-git clone --branch v2.4.0-r2 https://github.com/damyanov/emby-mkvremux.git
+git clone --branch v2.4.1-r3 https://github.com/damyanov/emby-mkvremux.git
 cd emby-mkvremux
 sh install.sh
 ```
@@ -55,6 +55,10 @@ Use .NET 8 SDK. Copy MediaBrowser.Common.dll, MediaBrowser.Model.dll, and MediaB
     dotnet build source/MKVRemux.csproj -c Release
 
 The assembly is written to source/bin/Release/net8.0/. The dashboard asset is controls.js followed by detail.js concatenated from source. When repackaging changes, regenerate the SHA-256 entries in package.json for the DLL and dashboard asset. See TEST-RESULTS.md for verification scope.
+
+## Version 2.4.1
+
+Presets keep undetermined audio and keep the only audio or subtitle track in a file by default. These two checkboxes work independently. Selecting no subtitles excludes every subtitle. Older presets inherit both defaults, and track choices remain editable in each preview. A spinner indicates that the server is reading tracks, including during each episode of a season.
 
 ## Version 2.4.0
 
