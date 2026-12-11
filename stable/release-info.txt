@@ -1,6 +1,6 @@
-10
-2.4.6
-1.1.8
-7c81e69dec90accf3dcee694819242f372d013e9378a672bc0d14cd526d7d2a6
-d4af963b8ce1cb87aac9f63ed2093ab80973d6fb011d01810280e3850419e1a6
-Movie and episode version selectors show filenames with width-aware middle ellipses. Deleting a copy locks the preview and selects a surviving version after indexing.
+11
+2.4.7
+1.1.9
+6b794fba8d521d22589bf82ab881ae85cb71027e65363bc05efad8c54129e3d6
+57963d3f54d213d000174692da33bffcdf448dbc12dd870bf1c8c706815d3d43
+Shows checksum progress and finalization, scans saved outputs once per affected folder at the end of each batch, and refreshes file versions when the scan completes.

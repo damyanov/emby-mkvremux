@@ -1,3 +1,4 @@
+using static MKVRemux.FileChecksum;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.Services;
@@ -26,7 +27,8 @@ public class Options {
 public class JobFile : Apply {
     public string Name {get;set;} public string Destination {get;set;}
     public string Status {get;set;}="Pending";public string Stage {get;set;}="Queued";
-    public int Percent {get;set;} public DateTime? Ended {get;set;}
+    public bool NeedsScan {get;set;}
+    public int StagePercent {get;set;} public int Percent {get;set;} public DateTime? Ended {get;set;}
 }
 public class Job {
     public bool Cleared {get;set;}
@@ -70,10 +72,6 @@ public partial class RemuxService {
         if(!Path.IsPathFullyQualified(o.Directory)||!Directory.Exists(o.Directory))throw new ArgumentException("Choose an existing absolute output folder.");
         if(!u.Policy.IsAdministrator && !string.Equals(Path.GetFullPath(o.Directory),Plugin.Current.Configuration.SharedOutputDirectory,StringComparison.Ordinal))throw new UnauthorizedAccessException("Choose the admin-approved output folder.");
     }
-    static async Task<string> HashFile(string path,CancellationToken cancel){
-        await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,128*1024,true);
-        return Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream,cancel));
-    }
     static async Task<bool> Known(string path,string token,CancellationToken cancel=default){
         string identity;
         lock(Sync){known??=Read<Dictionary<string,string>>("verified.json");identity=known.GetValueOrDefault(path);}
@@ -100,13 +98,15 @@ public partial class RemuxService {
         lock(Sync){Load();var j=history.FirstOrDefault(x=>x.Status is ("Running" or "Pending" or "Paused")&&
             (x.Scope==req.Id||x.Files.Any(f=>f.Id==req.Id&&f.Status=="Running")));
             var row=j?.Files.FirstOrDefault(f=>f.Id==req.Id&&f.Status=="Running");
+            RecoverScans();
+            var activeFile=row??j?.Files.FirstOrDefault(f=>f.Status=="Running");
             recentCopies.TryGetValue(req.Id,out var copy);
-            return new {CopyTicket=copy!=null && IsRecent(copy.Time) && (u.Policy.IsAdministrator||copy.Owner==u.InternalId)?copy.Ticket.ToString():null,Active=j!=null,LockPlay=row!=null&&j.Options.LockPlay,Status=j?.Status,
+            return new {CopyTicket=copy!=null && IsRecent(copy.Time) && (u.Policy.IsAdministrator||copy.Owner==u.InternalId)?copy.Ticket.ToString():null,Active=j!=null,Stage=activeFile?.Stage,StagePercent=activeFile?.StagePercent,LockPlay=row!=null&&j.Options.LockPlay,Status=j?.Status,
                 Ticket=j!=null&&(u.Policy.IsAdministrator||u.InternalId==j.Owner)?j.Ticket.ToString():null,
                 Percent=j==null?0:(int)j.Files.Average(f=>f.Status=="Running"?f.Percent:f.Status=="Pending"?0:100)};
         }
     }
-    public object Get(Jobs req){var u=Caller;if(!u.Policy.IsAdministrator&&!Allowed(u))throw new UnauthorizedAccessException();lock(Sync){Load();return JsonSerializer.Deserialize<List<Job>>(JsonSerializer.Serialize(history.Where(j=>(req.IncludeCleared||!j.Cleared)&&(u.Policy.IsAdministrator||j.Owner==u.InternalId))));}}
+    public object Get(Jobs req){var u=Caller;if(!u.Policy.IsAdministrator&&!Allowed(u))throw new UnauthorizedAccessException();lock(Sync){Load();RecoverScans();return JsonSerializer.Deserialize<List<Job>>(JsonSerializer.Serialize(history.Where(j=>(req.IncludeCleared||!j.Cleared)&&(u.Policy.IsAdministrator||j.Owner==u.InternalId))));}}
     public object Post(ClearJobs req){
         var user=Caller;
         if(!user.Policy.IsAdministrator&&!Allowed(user))throw new UnauthorizedAccessException();
@@ -150,26 +150,21 @@ public partial class RemuxService {
                     foreach(var f in j.Files.Where(f=>f.Status is "Failed" or "Canceled" or "Interrupted")){f.Status="Pending";f.Percent=0;f.Ended=null;}j.Status="Pending";break;
                 default:throw new ArgumentException("Action unavailable in the current job state.");
             }
-            Save();Schedule();
+            DispatchScans(j);Save();Schedule();
         }return new Outcome{Message="Updated"};}
     async Task Drain(){
         try{
             while(true){Job j;JobFile f;CancellationTokenSource c;
                 lock(Sync){j=history.LastOrDefault(x=>x.Status is "Pending" or "Running");if(j==null){working=false;return;}
-                    f=j.Files.FirstOrDefault(x=>x.Status=="Pending");if(f==null){j.Status=j.Files.Any(x=>x.Status=="Failed")?"Failed":"Finished";Save();continue;}
+                    f=j.Files.FirstOrDefault(x=>x.Status=="Pending");if(f==null){j.Status=j.Files.Any(x=>x.Status=="Failed")?"Failed":"Finished";DispatchScans(j);Save();continue;}
                     j.Status=f.Status="Running";c=new();running[j.Ticket]=c;Save();}
                 string result;
-                try{result=await Execute(j,f,c.Token,n=>{lock(Sync)f.Percent=n;});
-                    if(CreatedCopy(result) || result=="Replaced"){
-                        try{monitor.ReportFileSystemChanged(f.Destination);}catch(Exception e){Audit(j.Owner,f.Name,"Notifying Emby library",e.Message,j.Ticket);}
-                        if(CreatedCopy(result)){
-                            try{RefreshCopyFolder(f.Id,f.Destination,j.Owner,f.Name,j.Ticket);}catch(Exception e){Audit(j.Owner,f.Name,"Requesting folder scan",e.Message,j.Ticket);}
-                        }
-                    }
-                }catch(OperationCanceledException){result="Aborted";}
+                try{result=await Execute(j,f,c.Token,n=>{
+                    lock(Sync){f.StagePercent=n;f.Percent=f.Stage=="Verifying"?50+n*49/100:n/2;}
+                });}catch(OperationCanceledException){result="Aborted";}
                 catch(Exception e){result="Failed";Audit(j.Owner,f.Name,f.Stage,e.Message,j.Ticket);}
                 lock(Sync){running.Remove(j.Ticket);c.Dispose();if(result=="Aborted"){f.Status=j.Status=="Canceled"?"Canceled":"Pending";f.Percent=0;}
-                    else{f.Status=result;f.Ended=DateTime.UtcNow;if(CreatedCopy(result))RecordCopy(j,f);if(result!="Failed")f.Percent=100;}Save();}
+                    else{f.Status=result;f.Ended=DateTime.UtcNow;f.NeedsScan=BatchScan.Saved(result);if(result!="Failed")f.Percent=100;}DispatchScans(j);Save();}
             }
         }catch(Exception e){lock(Sync){working=false;}Console.Error.WriteLine("MKVRemux worker: "+e);}
     }

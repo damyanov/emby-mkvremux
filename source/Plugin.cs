@@ -1,3 +1,4 @@
+using static MKVRemux.FileChecksum;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Library;
@@ -176,7 +177,7 @@ public partial class RemuxService : IService, IRequiresRequest {
         if(options.Replace&&playing())return "Skipped: currently playing";
         var tmp=Path.Combine(Path.GetDirectoryName(destination),".mkvremux-"+Guid.NewGuid().ToString("N")+".tmp");
         try {
-            row.Stage="Remuxing";var args=new List<string>{"--gui-mode","-o",tmp};
+            lock(Sync){row.Stage="Remuxing";row.StagePercent=0;row.Percent=0;}var args=new List<string>{"--gui-mode","-o",tmp};
             foreach(var pair in new[]{("audio","audio"),("subtitles","subtitle")}){
                 var ids=plan.Tracks.Where(t=>t.Type==pair.Item1&&t.Keep).Select(t=>t.Id).ToArray();
                 if(ids.Length==0)args.Add("--no-"+pair.Item2+(pair.Item1=="subtitles"?"s":""));
@@ -184,13 +185,13 @@ public partial class RemuxService : IService, IRequiresRequest {
             }
             args.Add(path);
             using(var group=limits?.Active==true?ResourceGroup.Create(limits,path,destination):null)await Tool.Run(args.ToArray(),cancel,progress,group);
-            row.Stage="Verifying output";var output=await Tool.Inspect(tmp,null,cancel);
+            lock(Sync){row.Stage="Verifying";row.StagePercent=0;row.Percent=50;}var output=await Tool.Inspect(tmp,null,cancel);
             static string Key(Track t)=>JsonSerializer.Serialize(new{t.Type,t.Language,t.Name,t.Codec,t.Detail,t.Forced});
             if(!output.Tracks.Select(Key).SequenceEqual(plan.Tracks.Where(t=>t.Keep).Select(Key))||output.Duration<=0||Math.Abs((double)output.Duration-plan.Duration)>1_000_000_000)
                 throw new IOException("Track or duration verification failed. Original retained.");
-            var digest=await HashFile(tmp,cancel);
+            var digest=await HashFile(tmp,cancel,progress);
             if((await Tool.Inspect(path,null,cancel)).Token!=row.Token || options.Replace&&playing())throw new IOException("Source changed or playback started. Original retained.");
-            row.Stage="Publishing verified output";
+            lock(Sync){row.Stage="Finalizing";row.Percent=99;}
             if(!OperatingSystem.IsWindows())File.SetUnixFileMode(tmp,File.GetUnixFileMode(path));
             cancel.ThrowIfCancellationRequested();
             try{File.Move(tmp,destination,options.Replace);}catch(IOException) when(!options.Replace&&File.Exists(destination)){return "Skipped: output exists";}

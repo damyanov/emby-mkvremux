@@ -1,1 +1,1 @@
-Movie and episode version selectors show filenames with width-aware middle ellipses. Deleting a copy locks the preview and selects a surviving version after indexing.
+Shows checksum progress and finalization, scans saved outputs once per affected folder at the end of each batch, and refreshes file versions when the scan completes.

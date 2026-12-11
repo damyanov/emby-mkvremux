@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 if(window.__mkvRemuxDetail)return;window.__mkvRemuxDetail=true;
-const {get,post,error,el,button,modal,checkbox,confirm,settings,renderJob,fraction,terminal}=window.MKVRemuxUI;
+const {get,post,error,el,button,modal,checkbox,confirm,settings,renderJob,fraction,terminal,phaseText}=window.MKVRemuxUI;
 let hintNumber=0;
 function availability(b,reason){
     if(!b.dataset.hintBound){
@@ -269,11 +269,14 @@ function watchVersion(view,button,itemId,ticket){
         String(view.controller?.currentItem?.Id)===String(itemId) &&
         new URLSearchParams(location.hash.split('?')[1]).get('id')===String(itemId);
     function done(){label.remove();}
-    let waiting='Copy created · waiting for Emby to index it';
+    let waiting='Copy saved · updating version list…';
+    let awaitScan=false;
+    label.textContent=waiting;
     async function poll(){
         if(!visible()){if(versionWatch===state)stopVersionWatch();return;}
         try{
-            const result=await get('IndexedVersion/'+itemId+'/'+ticket);
+            const result=await get('IndexedVersion/'+itemId+'/'+ticket+(awaitScan?'?Wait=true':''));
+            awaitScan=!!result.Scanning;
             if(!visible())return;
             if(result.Removed)waiting='Copy deleted · waiting for Emby to update versions';
             if(result.Removed?!result.SourceId:result.SourceId){
@@ -300,7 +303,7 @@ function watchVersion(view,button,itemId,ticket){
                 }
                 if(ready()){done();return;}
             }
-        }catch(e){if(!visible())return;}
+        }catch(e){awaitScan=false;if(!visible())return;}
         if(Date.now()-state.started>=300000){
             label.textContent=waiting+'. ';
             const retry=document.createElement('button');retry.type='button';retry.className='button-link emby-button';
@@ -308,7 +311,7 @@ function watchVersion(view,button,itemId,ticket){
             label.append(retry);return;
         }
         label.textContent=waiting;
-        state.timer=setTimeout(poll,Date.now()-state.started<30000?2500:6000);
+        state.timer=setTimeout(poll,awaitScan?0:Date.now()-state.started<30000?2500:6000);
     }
     poll();
 }
@@ -342,7 +345,7 @@ async function sync(){
         if(current.Type==='Movie'||current.Type==='Episode')labelVersions(view);
         if(!deletionRefresh)watchVersion(view,b,id,['Episode','Movie'].includes(current.Type)?activity.CopyTicket:null);
         const pct=job?.Percent||0;
-        b.textContent=job?pct+'%'+(job.Status==='Paused'?' · Paused':''):['Season','Series'].includes(current.Type)?'Remux season':'Remux';
+        b.textContent=job?(job.Status==='Paused'?'Paused':job.Stage?phaseText(job.Stage,job.StagePercent):job.Status):['Season','Series'].includes(current.Type)?'Remux season':'Remux';
         availability(b,unavailable||(job&&!job.Ticket?'Another user is remuxing this item.':''));b.style.background=job?'linear-gradient(to right,#438a40 '+pct+'%,#555 0)':'';
         b.onclick=async()=>{try{if(job){await progress(job);return;}const target=current.Type==='Series'?await ApiClient.getItem(user,scope):current;await preview(target,view,['Episode','Movie'].includes(target.Type)?view.querySelector('.selectSource')?.value:null);}catch(e){alert(await error(e));}};
     }catch{restore();}finally{working=false;}
