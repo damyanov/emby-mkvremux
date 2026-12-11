@@ -22,12 +22,16 @@ zip_member() {
 update_checkout() {
     changes=$(git -C "$base" status --porcelain --untracked-files=normal)
     [ -z "$changes" ] || die 'Local changes found. Commit or stash them before updating the clone.'
-    tag=v$version-r$build
-    ref=refs/tags/$tag
-    git -C "$base" fetch --no-tags https://github.com/damyanov/emby-mkvremux.git "$ref:$ref"
-    commit=$(git -C "$base" rev-parse --verify "$ref^{commit}")
+    branch=$(git -C "$base" symbolic-ref --quiet --short HEAD || :)
+    case $branch in main|'') :;; *) die 'Switch to main before updating this clone.';; esac
+    git -C "$base" fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+    git -C "$base" merge-base --is-ancestor "$commit" refs/remotes/origin/main || die 'The checked commit is no longer on main. Check again.'
+    git -C "$base" merge-base --is-ancestor HEAD "$commit" || die 'This checkout cannot fast-forward to the checked version.'
+    if git -C "$base" show-ref --verify --quiet refs/heads/main; then
+        git -C "$base" merge-base --is-ancestor refs/heads/main "$commit" || die 'Local main cannot fast-forward to the checked version.'
+    fi
     versions=$(git -C "$base" show "$commit:version.txt")
-    [ "$versions" = "$build $version $installer" ] || die 'Release tag does not match the published versions.'
+    [ "$versions" = "$build $version $installer" ] || die 'Checked commit does not match the published versions.'
     git -C "$base" show "$commit:SHA256SUMS" > "$work/git-sums"
     found_dll=no; found_js=no
     while read -r digest name; do
@@ -37,12 +41,22 @@ update_checkout() {
         case $name in MKVRemux.dll) [ "$digest" = "$dllhash" ] || die 'Published DLL checksum mismatch.'; found_dll=yes;; *.js) found_js=yes;; esac
     done < "$work/git-sums"
     [ "$found_dll:$found_js" = yes:yes ] || die 'Missing release payload checksum.'
-    git -C "$base" checkout --detach --no-overwrite-ignore "$commit"
+    if git -C "$base" show-ref --verify --quiet refs/heads/main; then
+        git -C "$base" checkout --no-overwrite-ignore main
+        git -C "$base" merge --ff-only --no-overwrite-ignore "$commit"
+    else
+        git -C "$base" checkout --no-overwrite-ignore -b main "$commit"
+    fi
+    if ! git -C "$base" config --get-all remote.origin.fetch | grep -Fxq -e '+refs/heads/*:refs/remotes/origin/*' -e '+refs/heads/main:refs/remotes/origin/main'; then
+        git -C "$base" remote set-branches --add origin main
+    fi
+    git -C "$base" config branch.main.remote origin
+    git -C "$base" config branch.main.merge refs/heads/main
     folder=$base
-    echo "Verified Git release $tag in $folder"
+    echo "Verified Git main commit $commit in $folder"
 }
 unpack_release() {
-    fetch "$root/download/v$version-r$build/MKVRemux-linux.zip" "$work/update.zip"
+    fetch "$root/MKVRemux-linux.zip" "$work/update.zip"
     [ "$(hash "$work/update.zip")" = "$checksum" ] || die 'Release archive checksum mismatch.'
     # Use the verified archive's flat file list. BusyBox does not implement unzip -Z1.
     zip_member "$work/update.zip" release-files.txt > "$work/members" || die 'Cannot read the release file list.'
@@ -58,8 +72,12 @@ unpack_release() {
 }
 
 release_update() {
-    root=https://github.com/damyanov/emby-mkvremux/releases
-    fetch "$root/latest/download/release-info.txt" "$work/info" || die 'Check curl and network access to GitHub Releases.'
+    curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -H 'Accept: application/vnd.github.sha' \
+        https://api.github.com/repos/damyanov/emby-mkvremux/commits/main -o "$work/main" || die 'Could not resolve main on GitHub.'
+    commit=$(cat "$work/main")
+    [ "${#commit}" = 40 ] && printf '%s\n' "$commit" | grep -Eq '^[0-9a-f]{40}$' || die 'Invalid main commit.'
+    root=https://raw.githubusercontent.com/damyanov/emby-mkvremux/$commit/stable
+    fetch "$root/release-info.txt" "$work/info" || die 'Could not read the stable version from the checked commit.'
     awk 'END { exit NR!=6 }' "$work/info" || die 'Invalid release information.'
     { read -r build; read -r version; read -r installer; read -r checksum; read -r dllhash; IFS= read -r notes; } < "$work/info"
     printf '%s\n' "$build" | grep -Eq '^[1-9][0-9]{0,8}$' || die 'Invalid release number.'

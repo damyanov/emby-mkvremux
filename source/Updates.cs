@@ -56,7 +56,7 @@ public partial class RemuxService {
         if(!await UpdateGate.WaitAsync(0))throw new IOException("Another plugin update is running.");
         try {
             var r=await PluginUpdates.Latest();
-            if(req.Release!=r.Tag||req.Checksum!=r.ZipHash)throw new IOException("Release changed. Check for updates again.");
+            if(req.Release!=r.Commit||req.Checksum!=r.ZipHash)throw new IOException("Release changed. Check for updates again.");
             var info=InspectUpdate(r);
             if(!info.CanInstall)throw new IOException(info.Message);
             var bytes=PluginUpdates.Payload(r,await PluginUpdates.Download(r),info.Integration=="web");

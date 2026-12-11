@@ -6,30 +6,38 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from zipfile import ZipFile, BadZipFile
 from io import BytesIO
 
-ROOT = 'https://github.com/damyanov/emby-mkvremux/releases/'
+ROOT = 'https://raw.githubusercontent.com/damyanov/emby-mkvremux/{}/stable/'
+MAIN = 'https://api.github.com/repos/damyanov/emby-mkvremux/commits/main'
 BASE = Path(__file__).resolve().parent
 
 
 def fetch(url):
-    with urlopen(url, timeout=90) as response:
+    request = Request(url, headers={'Accept': 'application/vnd.github.sha'}) if url == MAIN else url
+    with urlopen(request, timeout=90) as response:
         return response.read()
 
 
-def update_checkout(tag, versions, dllhash):
+def update_checkout(commit, versions, dllhash):
     def git(*args):
         return subprocess.check_output(['git', '-C', str(BASE), *args])
 
     if git('status', '--porcelain', '--untracked-files=normal').strip():
         raise ValueError('Local changes found. Commit or stash them before updating the clone.')
-    ref = 'refs/tags/' + tag
-    git('fetch', '--no-tags', 'https://github.com/damyanov/emby-mkvremux.git', ref + ':' + ref)
-    commit = git('rev-parse', '--verify', ref + '^{commit}').decode().strip()
+    branch = git('rev-parse','--abbrev-ref','HEAD').decode().strip()
+    if branch not in ('main','HEAD'):
+        raise ValueError('Switch to main before updating this clone.')
+    git('fetch','--no-tags','origin','refs/heads/main:refs/remotes/origin/main')
+    git('merge-base','--is-ancestor',commit,'refs/remotes/origin/main')
+    git('merge-base','--is-ancestor','HEAD',commit)
+    has_main = bool(git('branch','--list','main').strip())
+    if has_main:
+        git('merge-base','--is-ancestor','refs/heads/main',commit)
     if git('show', commit + ':version.txt').decode().split() != versions:
-        raise ValueError('Release tag does not match the published versions.')
+        raise ValueError('Checked commit does not match the published versions.')
     sums = {}
     for line in git('show', commit + ':SHA256SUMS').decode().splitlines():
         digest, name = line.split()
@@ -40,13 +48,22 @@ def update_checkout(tag, versions, dllhash):
         sums[name] = digest
     if sums.get('MKVRemux.dll') != dllhash or not any(name.endswith('.js') for name in sums):
         raise ValueError('Release payload does not match the published manifest.')
-    git('checkout', '--detach', '--no-overwrite-ignore', commit)
-    print('Verified Git release {} in {}'.format(tag, BASE))
+    if has_main:
+        git('checkout','--no-overwrite-ignore','main')
+        git('merge','--ff-only','--no-overwrite-ignore',commit)
+    else:
+        git('checkout','--no-overwrite-ignore','-b','main',commit)
+    fetch_refs=git('config','--get-all','remote.origin.fetch').decode().splitlines()
+    if not any(ref in fetch_refs for ref in ('+refs/heads/*:refs/remotes/origin/*','+refs/heads/main:refs/remotes/origin/main')):
+        git('remote','set-branches','--add','origin','main')
+    git('config','branch.main.remote','origin')
+    git('config','branch.main.merge','refs/heads/main')
+    print('Verified Git release {} in {}'.format(commit, BASE))
     return BASE
 
 
-def unpack_release(version, build, checksum):
-    archive = fetch(ROOT + 'download/v{}-r{}/MKVRemux-linux.zip'.format(version,build))
+def unpack_release(root, checksum):
+    archive = fetch(root + 'MKVRemux-linux.zip')
     if hashlib.sha256(archive).hexdigest() != checksum:
         raise ValueError('Release archive checksum mismatch.')
     folder = Path(tempfile.mkdtemp(prefix='MKVRemux-release-',dir=str(BASE.parent)))
@@ -63,7 +80,11 @@ def unpack_release(version, build, checksum):
 
 
 def run(apply, plugins, web, integration='web'):
-    lines = fetch(ROOT + 'latest/download/release-info.txt').decode().splitlines()
+    commit = fetch(MAIN).decode().strip()
+    if not re.fullmatch('[a-f0-9]{40}', commit):
+        raise ValueError('Invalid main commit.')
+    root = ROOT.format(commit)
+    lines = fetch(root + 'release-info.txt').decode().splitlines()
     if len(lines) != 6:
         raise ValueError('Invalid release information')
     build, version, installer, checksum, dllhash, notes = lines
@@ -95,9 +116,9 @@ def run(apply, plugins, web, integration='web'):
     if input(prompt + ' [y/N] ').strip().lower() not in ('y','yes'):
         print('Canceled.'); return
     if clone:
-        folder = update_checkout('v{}-r{}'.format(version,build), [build,version,installer], dllhash)
+        folder = update_checkout(commit, [build,version,installer], dllhash)
     else:
-        folder = unpack_release(version, build, checksum)
+        folder = unpack_release(root, checksum)
     if local != dllhash:
         if input('Stop Emby before proceeding. Install release? [y/N] ').strip().lower() not in ('y','yes'):
             print('Installation canceled.'); return

@@ -25,6 +25,7 @@ for python in (False, True):
         env = dict(os.environ, PATH=tmp+':'+os.environ['PATH'], FIXTURE=tmp, PYTHONDONTWRITEBYTECODE='1')
         shutil.copy(dist/'release-info.txt', work)
         shutil.copy(dist/'MKVRemux-linux.zip', work)
+        (work/'main').write_text('0'*40)
         if python:
             cmd = [sys.executable,'-c',"""import os,sys,pathlib
 sys.path.insert(0,sys.argv.pop(1))

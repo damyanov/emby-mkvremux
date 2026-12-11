@@ -1,1 +1,1 @@
-Checks dashboard integration independently of GitHub, repairs web registration with an index backup, and shows Install update only for an eligible newer plugin.
+The shell installer, Python installer and dashboard updater use main for the latest stable version and verify downloads from the checked commit.

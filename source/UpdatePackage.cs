@@ -22,7 +22,7 @@ public class UpdateInfo {
 }
 
 internal record StableRelease(int Build,Version Plugin,string Installer,string ZipHash,string DllHash,string Notes) {
-    internal string Tag => $"v{Plugin}-r{Build}";
+    internal string Commit {get;init;}
     internal static StableRelease Parse(string text) {
         var lines=text.TrimEnd('\r','\n').Replace("\r\n","\n").Split('\n');
         if(lines.Length!=6 || !Regex.IsMatch(lines[0],@"^[1-9][0-9]{0,8}$") ||
@@ -35,11 +35,21 @@ internal record StableRelease(int Build,Version Plugin,string Installer,string Z
 
 internal static class PluginUpdates {
     internal const string Asset="mkvremux-2.4.0.js";
-    const string Root="https://github.com/damyanov/emby-mkvremux/releases/";
+    const string Root="https://raw.githubusercontent.com/damyanov/emby-mkvremux/";
     const int MaxPackage=32*1024*1024;
     static readonly HttpClient Http=new(){Timeout=TimeSpan.FromSeconds(90),MaxResponseContentBufferSize=MaxPackage};
-    internal static async Task<StableRelease> Latest()=>StableRelease.Parse(await Http.GetStringAsync(Root+"latest/download/release-info.txt"));
-    internal static Task<byte[]> Download(StableRelease release)=>Http.GetByteArrayAsync(Root+"download/"+release.Tag+"/MKVRemux-linux.zip");
+    internal static async Task<StableRelease> Latest() {
+        using var request=new HttpRequestMessage(HttpMethod.Get,"https://api.github.com/repos/damyanov/emby-mkvremux/commits/main");
+        request.Headers.UserAgent.ParseAdd("MKVRemux");
+        request.Headers.Accept.ParseAdd("application/vnd.github.sha");
+        using var response=await Http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        var commit=(await response.Content.ReadAsStringAsync()).Trim();
+        if(!Regex.IsMatch(commit,@"\A[0-9a-f]{40}\z"))throw new InvalidDataException("Invalid main commit.");
+        var metadata=await Http.GetStringAsync(Root+commit+"/stable/release-info.txt");
+        return StableRelease.Parse(metadata) with {Commit=commit};
+    }
+    internal static Task<byte[]> Download(StableRelease release)=>Http.GetByteArrayAsync(Root+release.Commit+"/stable/MKVRemux-linux.zip");
     static string Hash(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     static byte[] Member(ZipArchive zip,string name,int limit) {
         var entry=zip.Entries.SingleOrDefault(e=>e.FullName==name)??throw new InvalidDataException("Missing release file: "+name);
@@ -81,7 +91,7 @@ internal static class PluginUpdates {
         string web=browser?null:DashboardIntegration.FindWeb(system);
         var mode=browser?"violentmonkey":"web";
         var info=new UpdateInfo{Installed=running.ToString(),Latest=release.Plugin.ToString(),Installer=release.Installer,
-            Release=release.Tag,Checksum=release.ZipHash,Notes=release.Notes,Integration=mode,Files=new[]{dll},
+            Release=release.Commit,Checksum=release.ZipHash,Notes=release.Notes,Integration=mode,Files=new[]{dll},
             Command=OperatingSystem.IsWindows()?"Follow the manual installation instructions in INSTALL.md.":"sudo sh ./install.sh "+(web==null&&!browser?"--menu":"--install")+" --integration "+mode+" --plugins "+Quote(plugins)+(browser||web==null?"":" --web "+Quote(web))};
         try {
             if(!browser) {

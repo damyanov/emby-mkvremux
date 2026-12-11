@@ -1,9 +1,13 @@
 """Generate deterministic release assets and metadata for both installers."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
+parser = argparse.ArgumentParser()
+parser.add_argument('--verify-stable', action='store_true', help='Verify the committed main package before publishing it')
+args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 dist = root/'dist'
 dist.mkdir(exist_ok=True)
@@ -55,8 +59,27 @@ with ZipFile(archive, 'w') as bundle:
         else:
             content = (root/name).read_bytes()
         bundle.writestr(item,content)
+stable = root/'stable'
+if args.verify_stable:
+    # Compression can differ between hosts. Compare the actual members,
+    # then publish the exact ZIP whose digest is already available on main.
+    with ZipFile(archive) as built, ZipFile(stable/archive.name) as committed:
+        if sorted(built.namelist()) != sorted(committed.namelist()) or any(
+                built.read(name) != committed.read(name) for name in built.namelist()):
+            raise ValueError('Committed stable package differs from the checked source')
+    archive.write_bytes((stable/archive.name).read_bytes())
 checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
 (dist/'MKVRemux-linux.zip.sha256').write_text(checksum+'  '+archive.name+'\n')
 (dist/'release-info.txt').write_text('\n'.join([
     build, plugin, installer, checksum, metadata['sha256']['MKVRemux.dll'],
     (root/'release-notes.txt').read_text().strip(),'']))
+
+# Commit the stable feed together with its source. Old installers can still use
+# GitHub Releases. New installers can read the same package by commit SHA.
+if args.verify_stable:
+    if (stable/'release-info.txt').read_bytes() != (dist/'release-info.txt').read_bytes():
+        raise ValueError('Committed stable metadata differs from the checked package')
+else:
+    stable.mkdir(exist_ok=True)
+    for name in ('MKVRemux-linux.zip','release-info.txt'):
+        (stable/name).write_bytes((dist/name).read_bytes())

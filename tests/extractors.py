@@ -24,7 +24,7 @@ for mode in ('missing', 'unsupported', 'busybox', 'busybox-fallback', 'standalon
         for name in 'awk basename cat chmod cmp cp dirname grep mkdir mktemp mv rm rmdir sed sh sha256sum sort tr'.split():
             (bin_dir/name).symlink_to(shutil.which(name))
         curl = bin_dir/'curl'
-        curl.write_text('#!/bin/sh\nwhile [ "$1" != -o ]; do url=$1; shift; done\necho "$url" >> "$requests"\ncp "$dist/${url##*/}" "$2"\n')
+        curl.write_text('#!/bin/sh\nwhile [ "$1" != -o ]; do url=$1; shift; done\necho "$url" >> "$requests"\ncase "$url" in */commits/main) echo 0123456789012345678901234567890123456789 > "$2";; */0123456789012345678901234567890123456789/stable/*) cp "$dist/${url##*/}" "$2";; *) exit 99;; esac\n')
         curl.chmod(0o755)
         if mode.startswith('busybox'):
             (bin_dir/'busybox').symlink_to(busybox)

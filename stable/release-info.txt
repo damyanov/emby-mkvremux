@@ -1,0 +1,6 @@
+9
+2.4.5
+1.1.7
+afc52047285f380bb63b776298c2b497596411deb0bfc10b033f234c462a8851
+390cb350f5546e147d4d12130d1ad383774aceeccc9003f63d12c2a9eba57139
+The shell installer, Python installer and dashboard updater use main for the latest stable version and verify downloads from the checked commit.

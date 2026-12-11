@@ -109,7 +109,7 @@ return function(view){
  }
  bind('checkUpdate','click',async()=>{
     release=null;$('checkUpdate').disabled=true;$('installSlot').hidden=$('installUpdate').hidden=true;$('updateRecovery').hidden=true;
-    $('updateFiles').replaceChildren();$('updateNotes').textContent='';$('updateStatus').textContent='Checking GitHub Releases…';
+    $('updateFiles').replaceChildren();$('updateNotes').textContent='';$('updateStatus').textContent='Checking the stable version on GitHub…';
     $('latestVersion').hidden=true;
     const local=checkDashboard();
     try{renderUpdate(await updateRequest('Updates'));}

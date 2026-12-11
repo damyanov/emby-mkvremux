@@ -19,15 +19,26 @@ After an Emby update, verify compatibility, then choose **4** to repair the web 
 
 ### Install from GitHub
 
-On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
+On the Emby host, clone the stable main branch and start either installer. Git initializes the local repository during the clone.
 
 ```sh
-git clone --branch v2.4.4-r8 https://github.com/damyanov/emby-mkvremux.git
+git clone https://github.com/damyanov/emby-mkvremux.git
 cd emby-mkvremux
 sh install.sh
 ```
 
 For the Python menu, use `python3 install.py`. Use option **1** to check the detected Emby directories. The ZIP installation works on hosts without Git.
+
+For an existing tagged clone, run these commands once in the repository directory. Then use `git pull --ff-only` for future updates. Pulling updates the installer files. Use the installer to apply the plugin update to Emby.
+
+```sh
+git remote set-branches --add origin main
+git fetch origin
+git switch main
+git pull --ff-only
+```
+
+All three update checks read the stable version from main and verify downloads against the same commit. To install a specific historical version, clone with `--branch <release-tag>`.
 
 ### Choose where the Remux button runs
 
@@ -125,7 +136,7 @@ The updater verifies the release ZIP and payload digests, updates the DLL and th
 
 ## GitHub updates
 
-When setup runs from the root of a Git clone, option **7** fetches the published stable release tag from the official repository. It verifies the tag’s versions, DLL and dashboard checksums, then checks out that release in the same folder (detached HEAD). Commit or stash local changes first. No ZIP extractor is needed. The installer asks separately before changing the Emby installation. If only the installer changed, the updated clone is ready to use immediately.
+When setup runs from the root of a Git clone, option **7** fetches main and verifies the checked commit’s versions, DLL and dashboard checksums before fast-forwarding the local main branch. Commit or stash local changes first. No ZIP extractor is needed. The installer asks separately before changing the Emby installation. If only the installer changed, the updated clone is ready to use immediately.
 
 Option **6. Check for updates** compares the local installer version and installed plugin with the latest stable release. In an extracted package, option **7. Install update** downloads the release ZIP, verifies its SHA-256 checksum, and shows its extracted location. A plugin installation requires a second confirmation after stopping Emby. For an installer-only update, use the newly extracted directory for future operations. Keep that folder for rollback. The shell updater requires curl and either unzip or BusyBox with its unzip applet. Python uses its standard library. The parent of the installer directory must be writable. The equivalent commands are `--check-update` and `--install-update`.
 

@@ -237,7 +237,7 @@ while :; do
     echo "Integration: $integration"
     paths
     if [ "$mode" = menu ]; then
-        printf '\nMKVRemux 2.4.4 setup — built for Emby Server 4.10.2.0\n1. Check installation status\n2. Select Emby directories\n3. Install or upgrade\n4. Repair the Remux button\n5. Roll back or uninstall\n6. Check for updates\n7. Install update\n8. Select integration mode\n0. Exit\nChoice: '
+        printf '\nMKVRemux 2.4.5 setup — built for Emby Server 4.10.2.0\n1. Check installation status\n2. Select Emby directories\n3. Install or upgrade\n4. Repair the Remux button\n5. Roll back or uninstall\n6. Check for updates\n7. Install update\n8. Select integration mode\n0. Exit\nChoice: '
         IFS= read -r c || exit 0
         case $c in 0) exit;; 1) action=check;; 2) plugins=$(pick plugins "$plugins") || exit; if [ "$integration" = web ] || [ -f "$plugins/MKVRemux.installation-2.4.0.json" ]; then scan_dashboards; web=$(pick web "$web") || exit; fi;continue;; 3) action=install;; 4) action=repair;; 5) action=remove;; 6) action=check-update;; 7) action=install-update;; 8) printf '1. Emby Web (dashboard index)  2. Violentmonkey (DLL only). Choice: '; read -r answer; case $answer in 1) selection=web;; 2) selection=violentmonkey;; esac; continue;; *) echo 'Choose 0 through 8.';continue;; esac
     else action=$mode; fi

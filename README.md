@@ -12,15 +12,26 @@ Run **sh install.sh** or **python3 install.py** from the extracted directory for
 
 ### Install from GitHub
 
-On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
+On the Emby host, clone the stable main branch and start either installer. Git initializes the local repository during the clone.
 
 ```sh
-git clone --branch v2.4.4-r8 https://github.com/damyanov/emby-mkvremux.git
+git clone https://github.com/damyanov/emby-mkvremux.git
 cd emby-mkvremux
 sh install.sh
 ```
 
 For the Python menu, use `python3 install.py`. Use option **1** to check the detected Emby directories. The ZIP installation works on hosts without Git.
+
+For an existing tagged clone, run these commands once in the repository directory. Then use `git pull --ff-only` for future updates. Pulling updates the installer files. Use the installer to apply the plugin update to Emby.
+
+```sh
+git remote set-branches --add origin main
+git fetch origin
+git switch main
+git pull --ff-only
+```
+
+All three update checks read the stable version from main and verify downloads against the same commit. To install a specific historical version, clone with `--branch <release-tag>`.
 
 ### Choose where the Remux button runs
 
