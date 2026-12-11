@@ -17,7 +17,8 @@ function modal(title){
     d.setAttribute('aria-label',title);const rgb=getComputedStyle(document.body).color.match(/\d+/g);if(rgb&&Number(rgb[0])>145)d.style.colorScheme='dark';el(h,'h2',title);
     d.onclose=()=>d.remove();let down=false;
     const outside=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom);};
-    d.onpointerdown=e=>down=outside(e);d.onclick=e=>{if(down&&outside(e))d.close();down=false;};
+    d.onpointerdown=e=>down=outside(e);d.onclick=e=>{if(down&&outside(e)&&!d.hasAttribute('aria-busy'))d.close();down=false;};
+    d.addEventListener('cancel',e=>{if(d.hasAttribute('aria-busy'))e.preventDefault();});
     d.showModal();return {d,h,m,f};
 }
 // A settings field has one visible control and one hit target inside the dialog's scroll area.

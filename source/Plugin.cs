@@ -41,7 +41,7 @@ public sealed class Plugin : BasePlugin<Settings>, MediaBrowser.Model.Plugins.IH
     }
 }
 [Authenticated, Route("/MKVRemux/List/{Id}", "GET")]
-public class ListFiles : IReturn<List<Entry>> { public long Id {get;set;} }
+public class ListFiles : IReturn<List<Entry>> { public long Id {get;set;} public string SourceId {get;set;} }
 [Authenticated, Route("/MKVRemux/Plan/{Id}", "GET")]
 public class Preview : IReturn<Plan> { public long Id {get;set;} public int[] Keep {get;set;} }
 
@@ -87,6 +87,14 @@ public partial class RemuxService : IService, IRequiresRequest {
     public object Get(ListFiles request) {
         var user=Authorized();var item = library.GetItemById(request.Id);
         if(item == null||!item.IsVisible(user)) throw new ArgumentException("Unknown item.");
+        if(!string.IsNullOrEmpty(request.SourceId)){
+            var folders=library.GetCollectionFolders(item);
+            var source=mediaSources.GetStaticMediaSources(item,true,false,false,false,folders,
+                library.GetLibraryOptions(item,folders),null,user,CancellationToken.None).FirstOrDefault(s=>s.Id==request.SourceId);
+            if(source==null || string.IsNullOrEmpty(source.Path))throw new ArgumentException("Selected version is unavailable.");
+            if(item.Path!=source.Path)item=library.FindByPath(source.Path,false);
+            if(item==null || !item.IsVisible(user))throw new ArgumentException("Selected version is unavailable.");
+        }
         IEnumerable<BaseItem> files = item.GetType().Name is "Season"
           ? library.GetItemList(new InternalItemsQuery { AncestorIds = new[]{item.InternalId}, Recursive=true, IsFolder=false })
           : new[]{item};

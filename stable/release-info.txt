@@ -1,6 +1,6 @@
-9
-2.4.5
-1.1.7
-afc52047285f380bb63b776298c2b497596411deb0bfc10b033f234c462a8851
-390cb350f5546e147d4d12130d1ad383774aceeccc9003f63d12c2a9eba57139
-The shell installer, Python installer and dashboard updater use main for the latest stable version and verify downloads from the checked commit.
+10
+2.4.6
+1.1.8
+7c81e69dec90accf3dcee694819242f372d013e9378a672bc0d14cd526d7d2a6
+d4af963b8ce1cb87aac9f63ed2093ab80973d6fb011d01810280e3850419e1a6
+Movie and episode version selectors show filenames with width-aware middle ellipses. Deleting a copy locks the preview and selects a surviving version after indexing.

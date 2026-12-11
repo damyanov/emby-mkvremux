@@ -42,8 +42,102 @@ function presetTracks(tracks,preset){
 }
 function ticket(){const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');}
 function displayName(i){return i.Type==='Episode'?i.SeriesName+' · S'+i.ParentIndexNumber+'E'+i.IndexNumber+' · '+i.Name:i.Type==='Season'?(i.SeriesName||'')+' · '+i.Name:i.Name;}
-async function preview(item){
-    if(document.querySelector('[data-mkv-preview]'))return;
+function middleName(name,width,measure){
+    if(measure(name)<=width)return name;
+    const chars=Array.from(name);
+    let lo=0,hi=chars.length-1,best=width>=measure('…')?'…':'';
+    while(lo<=hi){
+        const count=Math.floor((lo+hi)/2),end=Math.floor(count/2);
+        const text=chars.slice(0,Math.ceil(count/2)).join('')+'…'+(end?chars.slice(-end).join(''):'');
+        if(measure(text)<=width){best=text;lo=count+1;}else hi=count-1;
+    }
+    return best;
+}
+let measuring;
+function labelVersions(view){
+    const select=view.querySelector('.selectSource');
+    if(!select?.offsetWidth)return;
+    const sources=view.controller?._currentPlaybackMediaSources||view.controller?.currentItem?.MediaSources||[];
+    const options=Array.from(select.options);
+    const names=options.map(o=>sources.find(s=>String(s.Id)===o.value)?.Path?.split(/[\\/]/).pop());
+    if(!names.some(Boolean))return;
+    const wrapper=select.closest('.emby-select-wrapper');
+    if(wrapper){wrapper.style.minInlineSize='0';wrapper.style.maxInlineSize='100%';}
+    const caption=select.closest('label');
+    if(caption){caption.style.maxInlineSize='100%';caption.style.minInlineSize='0';}
+    const css=getComputedStyle(select);
+    measuring||=document.createElement('canvas').getContext('2d');
+    measuring.font=css.font||css.fontSize+' '+css.fontFamily;
+    const measure=text=>measuring.measureText(text).width;
+    const padding=parseFloat(css.paddingLeft)+parseFloat(css.paddingRight);
+    const outer=padding+parseFloat(css.borderLeftWidth)+parseFloat(css.borderRightWidth)+2;
+    const width=Math.ceil(Math.max(...options.map((o,i)=>measure(names[i]||o.text)))+outer);
+    select.style.inlineSize=width+'px';
+    select.style.maxInlineSize='100%';
+    const available=Math.max(0,select.clientWidth-padding-1);
+    options.forEach((option,i)=>{
+        const full=names[i];if(!full)return;
+        const text=middleName(full,available,measure);
+        if(option.text!==text)option.text=text;
+        option.title=text===full?'':full;
+    });
+    select.title=select.selectedOptions[0]?.title||'';
+    if(wrapper)wrapper.title=select.title;
+    if(!select.dataset.mkvFilename){
+        select.dataset.mkvFilename='1';
+        const tooltip=()=>{select.title=select.selectedOptions[0]?.title||'';if(wrapper)wrapper.title=select.title;};
+        select.addEventListener('change',tooltip);select.addEventListener('mouseenter',tooltip);
+        if(window.ResizeObserver){
+            const observer=new ResizeObserver(()=>{if(select.isConnected)labelVersions(view);else observer.disconnect();});
+            observer.observe(select);
+        }
+    }
+}
+function chooseVersion(ids,preferred,original){
+    return [preferred,original,...ids].map(String).find(id=>ids.includes(id))||'';
+}
+function selectVersion(select,id){
+    if(!select||!id||select.value===id||!Array.from(select.options).some(o=>o.value===id))return;
+    select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));
+}
+let deletionRefresh=false;
+async function afterCopyDeleted(view,item,result,preferred,path,active){
+    const original=result.OriginalItemId;
+    const selector=()=>view?.querySelector('.selectSource');
+    const before=view?.controller?._currentPlaybackMediaSources||[];
+    const surviving=before.filter(s=>s.Path!==path).map(s=>String(s.Id));
+    const preserved=before.some(s=>String(s.Id)===String(preferred)&&s.Path===path)?null:preferred;
+    const wanted=chooseVersion(surviving,preserved,original);
+    if(active()&&item.Type!=='Season')selectVersion(selector(),wanted);
+    const until=Date.now()+60000;
+    let lastError;
+    while(active()&&Date.now()<until){
+        try{
+            const info=await get('IndexedVersion/'+original+'/'+result.Notice);
+            if(!active())return;
+            if(info.Removed&&!info.SourceId){
+                if(item.Type==='Season')return;
+                const ids=(info.Remaining||[]).map(String);
+                const next=chooseVersion(ids,preserved,info.OriginalId);
+                if(!next)throw Error('Waiting for a remaining version.');
+                if(String(item.Id)!==original && view?.controller?.currentItem?.Path===path){
+                    const [route,query]=location.hash.split('?');const params=new URLSearchParams(query);
+                    params.set('id',original);location.replace(route+'?'+params);return;
+                }
+                await view.controller.refreshData();
+                if(!active())return;
+                const select=selector(),shown=Array.from(select?.options||[],o=>o.value);
+                if(shown.length===ids.length&&ids.every(id=>shown.includes(id))){
+                    selectVersion(select,next);labelVersions(view);return next;
+                }
+            }
+        }catch(e){lastError=await error(e);}
+        await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    if(active())throw Error(lastError||'Emby is still updating the version list.');
+}
+async function preview(item,view,sourceId){
+    if(document.querySelector('dialog[open][data-mkv-preview]'))return;
     const {d,h,m,f}=modal('Remux · '+displayName(item));d.dataset.mkvPreview='1';
     const loading=el(m,'p','','mkv-reading');loading.setAttribute('role','status');
     el(loading,'span','','mkv-spinner').setAttribute('aria-hidden','true');
@@ -62,14 +156,14 @@ async function preview(item){
     const go=button(f,season?'Remux season':'Remux',async()=>{if(busy)return;busy=true;update();const selected=rows.filter(r=>!why(r));try{
         const count=selected.length,action=ctx.Options.Replace?'Replace '+count+' source file'+(count===1?'':'s'):'Create '+count+(count===1?' copy':' copies');
         if(!await confirm('Confirm remux',action+' · '+(rows.length-count)+' skipped. '+(ctx.Options.Replace?'Each original will be replaced after verification.':''),action))return;
-        await post('Jobs',{Scope:item.Id,Ticket:id,Options:ctx.Options,Files:rows.map(r=>({Id:r.id,Token:r.plan.Token,Keep:[...r.keep]}))});
+        await post('Jobs',{Scope:season?item.Id:rows[0].id,Ticket:id,Options:ctx.Options,Files:rows.map(r=>({Id:r.id,Token:r.plan.Token,Keep:[...r.keep]}))});
         d.close();lastPoll=0;sync();
     }catch(e){note.textContent=await error(e);}finally{busy=false;if(d.open){const msg=note.textContent;update();note.textContent=msg;}}},true);availability(go,'Reading tracks…');
     const cfg=button(h,'Settings',async()=>{try{if(!await settings())return;loaded=false;availability(go,'Refreshing the preview…');ctx=await get('Context');
         for(const r of rows){const p=await get('Plan/'+r.id);if(p.Token!==r.plan.Token)throw Error('Source changed. Close and reopen the preview.');r.plan=p;}
         loaded=true;update();}catch(e){note.textContent=await error(e);availability(go,note.textContent);}});cfg.disabled=true;
     try{
-        ctx=await get('Context');files=await get('List/'+item.Id);
+        ctx=await get('Context');files=await get('List/'+item.Id+(sourceId?'?SourceId='+encodeURIComponent(sourceId):''));
         const preset=JSON.parse(ctx.Presets||'[]').find(p=>p.name===ctx.Active)||{audio:'*',subtitles:'*'};
         for(const file of files){if(!d.open)return;
             if(season)label.textContent='Reading tracks… '+(rows.length+1)+' of '+files.length;
@@ -79,11 +173,44 @@ async function preview(item){
             const r={id:file.Id,name:file.Name,plan,keep,summary,path};rows.push(r);
             if(ctx.Admin)for(const target of plan.DeleteTargets||[]){
                 const action=target.Replace?'Delete remuxed source':'Delete copy';
-                button(container,action+'…',async()=>{
+                const del=button(container,action+'…',async()=>{
+                    if(busy||!loaded)return;
+                    busy=true;
                     const warning=target.Replace?'This removes the playable library file. The pre-remux original cannot be restored by MKVRemux.':'This deletes the remuxed copy only.';
-                    if(!await confirm(action+'?',target.Path+' — '+warning,action))return;
-                    try{await post('DeleteVerified',{Id:r.id,Ticket:target.Ticket,Token:target.Token});d.close();lastPoll=0;sync();if(season&&target.Path!==file.Path){await preview(item);}}
-                    catch(e){note.textContent=await error(e);}
+                    let deleted=false;
+                    const controls=Array.from(d.querySelectorAll('button'),b=>[b,b.disabled]);
+                    const hash=location.hash,active=()=>d.open&&location.hash===hash;
+                    const previous=view?.querySelector('.selectSource')?.value;
+                    try{
+                        if(!await confirm(action+'?',target.Path+' — '+warning,action))return;
+                        controls.forEach(([b])=>b.disabled=true);
+                        d.setAttribute('aria-busy','true');del.textContent='Deleting…';
+                        const spinner=el(del,'span','','mkv-spinner');spinner.style.display='inline-block';spinner.style.marginInlineStart='.5em';spinner.setAttribute('aria-hidden','true');
+                        deletionRefresh=true;stopVersionWatch();
+                        const result=await post('DeleteVerified',{Id:r.id,Ticket:target.Ticket,Token:target.Token});
+                        deleted=true;lastPoll=0;lastContext=0;
+                        if(target.Replace){d.close();return;}
+                        note.textContent='Copy deleted. Refreshing file versions…';
+                        const refresh=async()=>{
+                            const next=await afterCopyDeleted(view,item,result,previous,target.Path,active);
+                            if(!active()){if(d.open)d.close();return;}
+                            d.close();await preview(item,view,next);
+                        };
+                        try{await refresh();}catch(e){
+                            list.replaceChildren();go.remove();cfg.remove();del.remove();
+                            note.textContent='Copy deleted. '+await error(e);
+                            button(f,'Refresh versions',async function(){
+                                this.disabled=true;
+                                try{await refresh();}catch(failure){note.textContent='Copy deleted. '+await error(failure);}
+                                finally{this.disabled=false;}
+                            });
+                        }
+                    }catch(e){note.textContent=await error(e);}
+                    finally{
+                        deletionRefresh=false;busy=false;d.removeAttribute('aria-busy');
+                        controls.forEach(([b,disabled])=>b.disabled=disabled);
+                        if(!deleted)del.textContent=action+'…';
+                    }
                 });
             }
             let trackList;
@@ -165,7 +292,7 @@ function watchVersion(view,button,itemId,ticket){
                     if(!visible())return;
                     if(result.Removed && ready()){
                         const select=selector(),ids=Array.from(select.options,o=>o.value);
-                        const next=ids.includes(previous)?previous:String(result.OriginalId||ids[0]||'');
+                        const next=chooseVersion(ids,previous,result.OriginalId);
                         if(ids.includes(next)&&select.value!==next){
                             select.value=next;select.dispatchEvent(new Event('change',{bubbles:true}));
                         }
@@ -212,11 +339,12 @@ async function sync(){
         if(!ctx.Enabled){stopVersionWatch();view.querySelector('.mkvremuxAction')?.remove();return;}
         let b=view.querySelector('.mkvremuxAction');if(!b){b=document.createElement('button');b.type='button';b.className='mkvremuxAction raised detailButton emby-button';
             anchor.after(b);}
-        watchVersion(view,b,id,['Episode','Movie'].includes(current.Type)?activity.CopyTicket:null);
+        if(current.Type==='Movie'||current.Type==='Episode')labelVersions(view);
+        if(!deletionRefresh)watchVersion(view,b,id,['Episode','Movie'].includes(current.Type)?activity.CopyTicket:null);
         const pct=job?.Percent||0;
         b.textContent=job?pct+'%'+(job.Status==='Paused'?' · Paused':''):['Season','Series'].includes(current.Type)?'Remux season':'Remux';
         availability(b,unavailable||(job&&!job.Ticket?'Another user is remuxing this item.':''));b.style.background=job?'linear-gradient(to right,#438a40 '+pct+'%,#555 0)':'';
-        b.onclick=async()=>{try{if(job){await progress(job);return;}const target=current.Type==='Series'?await ApiClient.getItem(user,scope):current;await preview(target);}catch(e){alert(await error(e));}};
+        b.onclick=async()=>{try{if(job){await progress(job);return;}const target=current.Type==='Series'?await ApiClient.getItem(user,scope):current;await preview(target,view,['Episode','Movie'].includes(target.Type)?view.querySelector('.selectSource')?.value:null);}catch(e){alert(await error(e));}};
     }catch{restore();}finally{working=false;}
 }
 window.addEventListener('hashchange',()=>{stopVersionWatch();restore();setTimeout(sync,150);});setInterval(sync,1250);
