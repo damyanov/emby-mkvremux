@@ -1,5 +1,13 @@
 <div data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-select,emby-checkbox,emby-button" data-controller="__plugin/MKVRemux.js"><div class="content-primary">
-<h1>MKVRemux</h1><p>Choose which audio and subtitle tracks to keep in your movies and episodes. MKVRemux copies the selected tracks without re-encoding.</p><h2 style="border-top:1px solid #8886;padding-top:.85em;margin-top:1.2em">MKVToolNix setup</h2>
+<h1>MKVRemux</h1><p>Choose which audio and subtitle tracks to keep in your movies and episodes. MKVRemux copies the selected tracks without re-encoding.</p><section class="updates" hidden>
+<h2 style="border-top:1px solid #8886;padding-top:.85em;margin-top:1.2em">Updates</h2>
+<p class="updateStatus fieldDescription" role="status" aria-live="polite"></p>
+<button is="emby-button" type="button" class="checkUpdate raised">Check for updates</button>
+<button is="emby-button" type="button" class="installUpdate raised button-submit" hidden>Install update</button>
+<p class="updateNotes"></p><ul class="updateFiles"></ul>
+<p class="updateRecovery" hidden>From the latest extracted release on the Emby host, run <code class="updateCommand"></code></p>
+<a class="updateScript" href="https://github.com/damyanov/emby-mkvremux/releases/latest/download/MKVRemux.user.js" target="_blank" rel="noopener" hidden>Update the Violentmonkey userscript</a>
+</section><h2 style="border-top:1px solid #8886;padding-top:.85em;margin-top:1.2em">MKVToolNix setup</h2>
 <div class="inputContainer"><input is="emby-input" type="text" label="Path to mkvmerge" class="binary" placeholder="Detect automatically"><p class="fieldDescription">Leave blank to detect mkvmerge automatically, or enter its full path on the Emby server. Select Save path and test to check it.</p></div>
 <button is="emby-button" type="button" class="test raised">Save path and test</button>
 <p class="testStatus fieldDescription" role="status" aria-live="polite"></p>

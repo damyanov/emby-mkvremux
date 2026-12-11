@@ -38,7 +38,7 @@ return function(view){
  const get=path=>ApiClient.getJSON(ApiClient.getUrl('MKVRemux/'+path));
  let presets=[],languages,opening=false;
  async function load(){
-    await get('Context');
+    $('updates').hidden=!(await get('Context')).Admin;
     const cfg=await ApiClient.getPluginConfiguration(id);
     presets=stored(cfg);
     $('presets').replaceChildren(...presets.map(p=>new Option(p.name,p.name)));
@@ -48,6 +48,37 @@ return function(view){
  }
  function selected(){const p=presets.find(p=>p.name===$('presets').value);if(!p)throw Error('Select a preset.');return p;}
  function bind(key,event,fn){$(key).addEventListener(event,async()=>{try{await fn();}catch(e){$('notice').textContent=await errorText(e);}});}
+ let release;
+ function renderUpdate(info){
+    release=info;
+    $('updateStatus').textContent='Running '+info.Installed+' · Latest plugin '+info.Latest+' · Latest installer '+info.Installer+'. '+info.Message;
+    $('updateNotes').textContent=info.Notes;
+    $('installUpdate').hidden=!info.CanInstall;
+    $('updateFiles').replaceChildren();
+    if(info.CanInstall)for(const path of info.Files)ui.el($('updateFiles'),'li',path);
+    $('updateScript').hidden=info.Integration!=='violentmonkey';
+    $('updateCommand').textContent=info.Command;
+    $('updateRecovery').hidden=!info.NeedsInstaller;
+ }
+ bind('checkUpdate','click',async()=>{
+    $('checkUpdate').disabled=true;$('installUpdate').hidden=true;$('updateRecovery').hidden=true;
+    $('updateFiles').replaceChildren();$('updateNotes').textContent='';$('updateStatus').textContent='Checking GitHub Releases…';
+    try{renderUpdate(await get('Updates'));}
+    catch(e){release=null;$('updateStatus').textContent='Update check failed. '+await errorText(e);}
+    finally{$('checkUpdate').disabled=false;}
+ });
+ bind('installUpdate','click',async()=>{
+    const info=release;if(!info?.CanInstall)return;
+    $('installUpdate').disabled=$('checkUpdate').disabled=true;
+    try{
+        const message='Install MKVRemux '+info.Latest+'? Files: '+info.Files.join(', ')+'. Restart Emby afterward to activate the update.';
+        if(!await ui.confirm('Install plugin update?',message,'Install update'))return;
+        $('updateStatus').textContent='Downloading and verifying the release…';
+        const result=await ui.post('Updates/Install',{Release:info.Release,Checksum:info.Checksum});
+        $('updateStatus').textContent=result.Message;$('installUpdate').hidden=true;$('updateFiles').replaceChildren();release=null;
+    }catch(e){$('updateStatus').textContent='Update failed. '+await errorText(e);$('updateRecovery').hidden=false;}
+    finally{$('installUpdate').disabled=$('checkUpdate').disabled=false;}
+ });
  bind('test','click',async()=>{
     $('test').disabled=true;$('testStatus').textContent='Testing…';
     try{const cfg=await ApiClient.getPluginConfiguration(id);cfg.Executable=$('binary').value.trim();

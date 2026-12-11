@@ -22,7 +22,7 @@ After an Emby update, verify compatibility, then choose **4** to repair the web 
 On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
 
 ```sh
-git clone --branch v2.4.1-r5 https://github.com/damyanov/emby-mkvremux.git
+git clone --branch v2.4.2-r6 https://github.com/damyanov/emby-mkvremux.git
 cd emby-mkvremux
 sh install.sh
 ```
@@ -45,8 +45,8 @@ For a DLL-only CLI installation, run `sh install.sh --install --integration viol
 1. Copy the ZIP to the Emby host. Extract it and open a terminal in the folder containing `install.py`. For example, with unzip you can use:
 
    ```sh
-   unzip MKVRemux-linux.zip -d MKVRemux-2.4.1
-   cd MKVRemux-2.4.1
+   unzip MKVRemux-linux.zip -d MKVRemux-2.4.2
+   cd MKVRemux-2.4.2
    ```
 
 2. Check the package and identify the installation. These shell examples also work with **python3 install.py** in place of **sh install.sh**:
@@ -110,12 +110,18 @@ To undo a manual installation, stop Emby. Restore the DLL and versioned JavaScri
 
 ## After an Emby Server update
 
-An Emby update may replace its dashboard index or JavaScript files while the plugin DLL remains in the data directory. MKVRemux 2.4.1 was built for **Emby Server 4.10.2.0**. Compatibility with a newer server requires verification.
+An Emby update may replace its dashboard index or JavaScript files while the plugin DLL remains in the data directory. MKVRemux 2.4.2 was built for **Emby Server 4.10.2.0**. Compatibility with a newer server requires verification.
 
 1. Before updating, record the working versions and keep a backup of your Emby configuration and MKVRemux package.
 2. After updating, check that MKVRemux loads under **Dashboard → Plugins**, test the `mkvmerge` path and open a track preview. If both checks pass, no installation action is needed.
 3. If plugin settings load but the button is missing for an allowed user, check the **new** dashboard directory for both the versioned JavaScript file and its script tag. Once compatibility is established, reapply the matching web integration to the **new** dashboard. For an automatic installation, repeat the installer check and installation procedure. For a manual installation, stop Emby, back up the new index, then restore the JavaScript file and its single script tag. Start Emby and hard-reload.
 4. **Never copy the old Emby version’s entire index over the new one.** If the plugin fails to load or the preview fails, check the Emby server log and use a plugin release verified for that server version before running remux jobs.
+
+## Update from the Emby dashboard
+
+In **Dashboard → Plugins → MKVRemux → Updates**, choose **Check for updates**. Administrators can review the latest stable plugin and installer versions, release notes, and files planned for replacement. Choose **Install update**, confirm, and restart Emby when ready. The current server process continues using the loaded DLL until restart. Hard-refresh Emby Web afterward.
+
+The updater verifies the release ZIP and payload digests, updates the DLL and the existing dashboard script for web integration, or just the DLL for Violentmonkey. Update the browser userscript separately. If permissions or an unfamiliar layout prevent installation, use the displayed command from the latest package. Installer-only releases are available through the command-line installers. To add this dashboard feature to an earlier version, install 2.4.2 or newer once using your current installer.
 
 ## GitHub updates
 

@@ -3,3 +3,6 @@ source/obj/
 source/refs/
 __pycache__/
 dist/
+
+tests/updates/bin/
+tests/updates/obj/

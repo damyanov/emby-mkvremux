@@ -24,8 +24,14 @@ public sealed class Plugin : BasePlugin<Settings>, MediaBrowser.Model.Plugins.IH
     public MediaBrowser.Model.Drawing.ImageFormat ThumbImageFormat => MediaBrowser.Model.Drawing.ImageFormat.Png;
     public static Plugin Current {get;private set;}
     public string DataFolder {get;}
-    public Plugin(MediaBrowser.Common.Configuration.IApplicationPaths paths, MediaBrowser.Model.Serialization.IXmlSerializer xml)
-        :base(paths,xml){ Current=this; DataFolder=Path.Combine(paths.DataPath,"mkvremux"); }
+    internal string PluginDirectory {get;}
+    internal string SystemDirectory {get;}
+    internal MediaBrowser.Common.IApplicationHost Host {get;}
+    internal int BundledBuild {get;}
+    public Plugin(MediaBrowser.Common.Configuration.IApplicationPaths paths, MediaBrowser.Model.Serialization.IXmlSerializer xml,MediaBrowser.Common.IApplicationHost host)
+        :base(paths,xml){ Current=this; Host=host;PluginDirectory=paths.PluginsPath;SystemDirectory=paths.ProgramSystemPath;
+            using var reader=new StreamReader(GetType().Assembly.GetManifestResourceStream("MKVRemux.version.txt"));
+            BundledBuild=int.Parse(reader.ReadLine().Split(' ')[0]); DataFolder=Path.Combine(paths.DataPath,"mkvremux"); }
     public override string Name => "MKVRemux";
     public override Guid Id => new("7a139018-f83e-4e16-ad71-b689576faa9d");
     public IEnumerable<MediaBrowser.Model.Plugins.PluginPageInfo> GetPages() {

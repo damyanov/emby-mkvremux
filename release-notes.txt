@@ -1,1 +1,1 @@
-Installers in Git clones now fetch and verify stable release tags in place. Extracted packages continue to use release ZIPs.
+Adds admin update checks, verified plugin installation for restart, and permission diagnostics for Emby Web and Violentmonkey installations.
