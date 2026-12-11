@@ -2,6 +2,23 @@
 fetch() {
     curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 "$1" -o "$2"
 }
+# Both Info-ZIP and BusyBox document -p (extract a named member to stdout).
+supports_zip_pipe() {
+    "$@" -h 2>&1 | grep -Eq '^[[:space:]]*-p[[:space:]]|Usage: unzip \[-[a-zA-Z]*p[a-zA-Z]*\]'
+}
+select_zip_reader() {
+    if command -v unzip >/dev/null 2>&1 && supports_zip_pipe unzip; then
+        zip_reader=unzip
+    elif command -v busybox >/dev/null 2>&1 && supports_zip_pipe busybox unzip; then
+        zip_reader=busybox
+    else
+        die 'A ZIP extractor with -p support is required. Install unzip or BusyBox with its unzip applet. Alternatively, from this installer directory run: python3 ./install.py --menu and choose 7. The release ZIP has not been downloaded.'
+    fi
+}
+zip_member() {
+    if [ "$zip_reader" = busybox ]; then busybox unzip -p "$1" "$2"
+    else unzip -p "$1" "$2"; fi
+}
 release_update() {
     root=https://github.com/damyanov/emby-mkvremux/releases
     fetch "$root/latest/download/release-info.txt" "$work/info" || die 'Check curl and network access to GitHub Releases.'
@@ -24,18 +41,23 @@ release_update() {
     if [ "$localhash" = "$dllhash" ]; then echo 'Installer update available.'; else echo 'Installation or update available.'; fi
     [ "$1" = install-update ] || return 0
     [ -n "$plugins" ] && { [ "$integration" = violentmonkey ] || [ -n "$web" ]; } || die 'Select both Emby directories first.'
+    select_zip_reader
     paths
     printf 'Download this release? [y/N] '; read -r answer
     case $answer in y|Y|Yes|yes|YES) :;; *) echo 'Canceled.';return;; esac
     fetch "$root/download/v$version-r$build/MKVRemux-linux.zip" "$work/update.zip"
     [ "$(hash "$work/update.zip")" = "$checksum" ] || die 'Release archive checksum mismatch.'
-    folder=$(mktemp -d "$(dirname "$base")/MKVRemux-release-XXXXXXXX")
-    echo "Verified release directory: $folder"
-    unzip -Z1 "$work/update.zip" > "$work/members"
+    # Use the verified archive's flat file list. BusyBox does not implement unzip -Z1.
+    zip_member "$work/update.zip" release-files.txt > "$work/members" || die 'Cannot read the release file list.'
+    awk '!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/ || seen[$0]++ {bad=1}
+         END {exit (bad || !seen["install.sh"] || !seen["install.py"])}' "$work/members" || die 'Invalid release file list.'
+    mkdir "$work/unpacked"
     while IFS= read -r name; do
-        case $name in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9._-]*) die 'Unexpected archive member.';; esac
-        unzip -p "$work/update.zip" "$name" > "$folder/$name"
+        zip_member "$work/update.zip" "$name" > "$work/unpacked/$name" || die "Cannot extract $name."
     done < "$work/members"
+    folder=$(mktemp -d "$(dirname "$base")/MKVRemux-release-XXXXXXXX")
+    cp -R "$work/unpacked/." "$folder/"
+    echo "Verified release directory: $folder"
     if [ "$localhash" != "$dllhash" ]; then
         printf 'Stop Emby before proceeding. Install release? [y/N] '; read -r answer
         case $answer in y|Y|Yes|yes|YES) set -- --install --integration "$integration" --plugins "$plugins"; if [ -n "$web" ]; then set -- "$@" --web "$web"; fi; sh "$folder/install.sh" "$@";; *) echo 'Installation canceled.'; return;; esac

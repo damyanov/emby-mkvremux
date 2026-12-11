@@ -1,1 +1,1 @@
-Adds default-on preset options for undetermined audio and sole tracks, and shows loading progress while reading tracks.
+Shell setup checks for unzip or BusyBox unzip before downloading a release ZIP and explains how to recover if neither is available.

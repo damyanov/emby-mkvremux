@@ -43,10 +43,18 @@ files = list(metadata['sha256']) + [
     'browser_install.py','browser_install.sh','install.py','install.sh','update.sh','update.py','emby_paths.py',
     'emby_index.awk','emby_record.awk','package.json','version.txt']
 with ZipFile(archive, 'w') as bundle:
-    for name in sorted(files + [userscript]):
+    members = sorted(files + [userscript, 'release-files.txt'])
+    member_list = ('\n'.join(members)+'\n').encode()
+    for name in members:
         item = ZipInfo(name)
         item.compress_type = ZIP_DEFLATED
-        bundle.writestr(item,script if name == userscript else (root/name).read_bytes())
+        if name == 'release-files.txt':
+            content = member_list
+        elif name == userscript:
+            content = script
+        else:
+            content = (root/name).read_bytes()
+        bundle.writestr(item,content)
 checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
 (dist/'MKVRemux-linux.zip.sha256').write_text(checksum+'  '+archive.name+'\n')
 (dist/'release-info.txt').write_text('\n'.join([
