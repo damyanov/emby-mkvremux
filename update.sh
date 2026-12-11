@@ -19,6 +19,44 @@ zip_member() {
     if [ "$zip_reader" = busybox ]; then busybox unzip -p "$1" "$2"
     else unzip -p "$1" "$2"; fi
 }
+update_checkout() {
+    changes=$(git -C "$base" status --porcelain --untracked-files=normal)
+    [ -z "$changes" ] || die 'Local changes found. Commit or stash them before updating the clone.'
+    tag=v$version-r$build
+    ref=refs/tags/$tag
+    git -C "$base" fetch --no-tags https://github.com/damyanov/emby-mkvremux.git "$ref:$ref"
+    commit=$(git -C "$base" rev-parse --verify "$ref^{commit}")
+    versions=$(git -C "$base" show "$commit:version.txt")
+    [ "$versions" = "$build $version $installer" ] || die 'Release tag does not match the published versions.'
+    git -C "$base" show "$commit:SHA256SUMS" > "$work/git-sums"
+    found_dll=no; found_js=no
+    while read -r digest name; do
+        case $name in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9._-]*) die 'Invalid payload checksum manifest.';; esac
+        git -C "$base" show "$commit:$name" > "$work/git-payload"
+        [ "$(hash "$work/git-payload")" = "$digest" ] || die "Release payload checksum mismatch: $name"
+        case $name in MKVRemux.dll) [ "$digest" = "$dllhash" ] || die 'Published DLL checksum mismatch.'; found_dll=yes;; *.js) found_js=yes;; esac
+    done < "$work/git-sums"
+    [ "$found_dll:$found_js" = yes:yes ] || die 'Missing release payload checksum.'
+    git -C "$base" checkout --detach --no-overwrite-ignore "$commit"
+    folder=$base
+    echo "Verified Git release $tag in $folder"
+}
+unpack_release() {
+    fetch "$root/download/v$version-r$build/MKVRemux-linux.zip" "$work/update.zip"
+    [ "$(hash "$work/update.zip")" = "$checksum" ] || die 'Release archive checksum mismatch.'
+    # Use the verified archive's flat file list. BusyBox does not implement unzip -Z1.
+    zip_member "$work/update.zip" release-files.txt > "$work/members" || die 'Cannot read the release file list.'
+    awk '!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/ || seen[$0]++ {bad=1}
+         END {exit (bad || !seen["install.sh"] || !seen["install.py"])}' "$work/members" || die 'Invalid release file list.'
+    mkdir "$work/unpacked"
+    while IFS= read -r name; do
+        zip_member "$work/update.zip" "$name" > "$work/unpacked/$name" || die "Cannot extract $name."
+    done < "$work/members"
+    folder=$(mktemp -d "$(dirname "$base")/MKVRemux-release-XXXXXXXX")
+    cp -R "$work/unpacked/." "$folder/"
+    echo "Verified release directory: $folder"
+}
+
 release_update() {
     root=https://github.com/damyanov/emby-mkvremux/releases
     fetch "$root/latest/download/release-info.txt" "$work/info" || die 'Check curl and network access to GitHub Releases.'
@@ -41,23 +79,19 @@ release_update() {
     if [ "$localhash" = "$dllhash" ]; then echo 'Installer update available.'; else echo 'Installation or update available.'; fi
     [ "$1" = install-update ] || return 0
     [ -n "$plugins" ] && { [ "$integration" = violentmonkey ] || [ -n "$web" ]; } || die 'Select both Emby directories first.'
-    select_zip_reader
+    clone=no
+    if [ -e "$base/.git" ]; then
+        command -v git >/dev/null 2>&1 || die 'Git is required to update this clone.'
+        clone=yes
+        prompt='Fetch and check out the stable Git release?'
+    else
+        select_zip_reader
+        prompt='Download this release?'
+    fi
     paths
-    printf 'Download this release? [y/N] '; read -r answer
+    printf '%s [y/N] ' "$prompt"; read -r answer
     case $answer in y|Y|Yes|yes|YES) :;; *) echo 'Canceled.';return;; esac
-    fetch "$root/download/v$version-r$build/MKVRemux-linux.zip" "$work/update.zip"
-    [ "$(hash "$work/update.zip")" = "$checksum" ] || die 'Release archive checksum mismatch.'
-    # Use the verified archive's flat file list. BusyBox does not implement unzip -Z1.
-    zip_member "$work/update.zip" release-files.txt > "$work/members" || die 'Cannot read the release file list.'
-    awk '!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/ || seen[$0]++ {bad=1}
-         END {exit (bad || !seen["install.sh"] || !seen["install.py"])}' "$work/members" || die 'Invalid release file list.'
-    mkdir "$work/unpacked"
-    while IFS= read -r name; do
-        zip_member "$work/update.zip" "$name" > "$work/unpacked/$name" || die "Cannot extract $name."
-    done < "$work/members"
-    folder=$(mktemp -d "$(dirname "$base")/MKVRemux-release-XXXXXXXX")
-    cp -R "$work/unpacked/." "$folder/"
-    echo "Verified release directory: $folder"
+    if [ "$clone" = yes ]; then update_checkout; else unpack_release; fi
     if [ "$localhash" != "$dllhash" ]; then
         printf 'Stop Emby before proceeding. Install release? [y/N] '; read -r answer
         case $answer in y|Y|Yes|yes|YES) set -- --install --integration "$integration" --plugins "$plugins"; if [ -n "$web" ]; then set -- "$@" --web "$web"; fi; sh "$folder/install.sh" "$@";; *) echo 'Installation canceled.'; return;; esac

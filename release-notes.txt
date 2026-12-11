@@ -1,1 +1,1 @@
-Shell setup checks for unzip or BusyBox unzip before downloading a release ZIP and explains how to recover if neither is available.
+Installers in Git clones now fetch and verify stable release tags in place. Extracted packages continue to use release ZIPs.

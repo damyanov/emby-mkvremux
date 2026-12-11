@@ -15,7 +15,7 @@ Run **sh install.sh** or **python3 install.py** from the extracted directory for
 On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
 
 ```sh
-git clone --branch v2.4.1-r4 https://github.com/damyanov/emby-mkvremux.git
+git clone --branch v2.4.1-r5 https://github.com/damyanov/emby-mkvremux.git
 cd emby-mkvremux
 sh install.sh
 ```

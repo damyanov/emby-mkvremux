@@ -22,7 +22,7 @@ After an Emby update, verify compatibility, then choose **4** to repair the web 
 On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
 
 ```sh
-git clone --branch v2.4.1-r4 https://github.com/damyanov/emby-mkvremux.git
+git clone --branch v2.4.1-r5 https://github.com/damyanov/emby-mkvremux.git
 cd emby-mkvremux
 sh install.sh
 ```
@@ -119,7 +119,9 @@ An Emby update may replace its dashboard index or JavaScript files while the plu
 
 ## GitHub updates
 
-Option **6. Check for updates** compares the local installer version and installed plugin with the latest stable release. Option **7. Install update** downloads the release ZIP, verifies its SHA-256 checksum, and shows its extracted location. A plugin installation requires a second confirmation after stopping Emby. For an installer-only update, use the newly extracted directory for future operations. Keep that folder for rollback. The shell updater requires curl and either unzip or BusyBox with its unzip applet. Python uses its standard library. The parent of the installer directory must be writable. The equivalent commands are `--check-update` and `--install-update`.
+When setup runs from the root of a Git clone, option **7** fetches the published stable release tag from the official repository. It verifies the tag’s versions, DLL and dashboard checksums, then checks out that release in the same folder (detached HEAD). Commit or stash local changes first. No ZIP extractor is needed. The installer asks separately before changing the Emby installation. If only the installer changed, the updated clone is ready to use immediately.
+
+Option **6. Check for updates** compares the local installer version and installed plugin with the latest stable release. In an extracted package, option **7. Install update** downloads the release ZIP, verifies its SHA-256 checksum, and shows its extracted location. A plugin installation requires a second confirmation after stopping Emby. For an installer-only update, use the newly extracted directory for future operations. Keep that folder for rollback. The shell updater requires curl and either unzip or BusyBox with its unzip applet. Python uses its standard library. The parent of the installer directory must be writable. The equivalent commands are `--check-update` and `--install-update`.
 
 ## Synology DSM example
 

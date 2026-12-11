@@ -1,5 +1,6 @@
 """Install a stable GitHub release after verifying the downloaded package."""
 import hashlib
+import shutil
 import re
 import subprocess
 import sys
@@ -16,6 +17,49 @@ BASE = Path(__file__).resolve().parent
 def fetch(url):
     with urlopen(url, timeout=90) as response:
         return response.read()
+
+
+def update_checkout(tag, versions, dllhash):
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(BASE), *args])
+
+    if git('status', '--porcelain', '--untracked-files=normal').strip():
+        raise ValueError('Local changes found. Commit or stash them before updating the clone.')
+    ref = 'refs/tags/' + tag
+    git('fetch', '--no-tags', 'https://github.com/damyanov/emby-mkvremux.git', ref + ':' + ref)
+    commit = git('rev-parse', '--verify', ref + '^{commit}').decode().strip()
+    if git('show', commit + ':version.txt').decode().split() != versions:
+        raise ValueError('Release tag does not match the published versions.')
+    sums = {}
+    for line in git('show', commit + ':SHA256SUMS').decode().splitlines():
+        digest, name = line.split()
+        if not re.fullmatch('[a-f0-9]{64}', digest) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',name):
+            raise ValueError('Invalid payload checksum manifest.')
+        if hashlib.sha256(git('show', commit + ':' + name)).hexdigest() != digest:
+            raise ValueError('Release payload checksum mismatch: ' + name)
+        sums[name] = digest
+    if sums.get('MKVRemux.dll') != dllhash or not any(name.endswith('.js') for name in sums):
+        raise ValueError('Release payload does not match the published manifest.')
+    git('checkout', '--detach', '--no-overwrite-ignore', commit)
+    print('Verified Git release {} in {}'.format(tag, BASE))
+    return BASE
+
+
+def unpack_release(version, build, checksum):
+    archive = fetch(ROOT + 'download/v{}-r{}/MKVRemux-linux.zip'.format(version,build))
+    if hashlib.sha256(archive).hexdigest() != checksum:
+        raise ValueError('Release archive checksum mismatch.')
+    folder = Path(tempfile.mkdtemp(prefix='MKVRemux-release-',dir=str(BASE.parent)))
+    print('Verified release directory: ' + str(folder))
+    try:
+        with ZipFile(BytesIO(archive)) as bundle:
+            for name in bundle.namelist():
+                if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',name):
+                    raise ValueError('Unexpected archive member')
+                (folder/name).write_bytes(bundle.read(name))
+    except BadZipFile as error:
+        raise ValueError('Invalid release ZIP') from error
+    return folder
 
 
 def run(apply, plugins, web, integration='web'):
@@ -44,21 +88,16 @@ def run(apply, plugins, web, integration='web'):
     if not plugins or (integration == 'web' and not web):
         raise ValueError('Select both Emby directories first.')
     print('Plugins: {}\nDashboard: {}'.format(plugins, web))
-    if input('Download this release? [y/N] ').strip().lower() not in ('y','yes'):
+    clone = (BASE/'.git').exists()
+    if clone and not shutil.which('git'):
+        raise ValueError('Git is required to update this clone.')
+    prompt = 'Fetch and check out the stable Git release?' if clone else 'Download this release?'
+    if input(prompt + ' [y/N] ').strip().lower() not in ('y','yes'):
         print('Canceled.'); return
-    archive = fetch(ROOT + 'download/v{}-r{}/MKVRemux-linux.zip'.format(version,build))
-    if hashlib.sha256(archive).hexdigest() != checksum:
-        raise ValueError('Release archive checksum mismatch.')
-    folder = Path(tempfile.mkdtemp(prefix='MKVRemux-release-',dir=str(BASE.parent)))
-    print('Verified release directory: ' + str(folder))
-    try:
-        with ZipFile(BytesIO(archive)) as bundle:
-            for name in bundle.namelist():
-                if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',name):
-                    raise ValueError('Unexpected archive member')
-                (folder/name).write_bytes(bundle.read(name))
-    except BadZipFile as error:
-        raise ValueError('Invalid release ZIP') from error
+    if clone:
+        folder = update_checkout('v{}-r{}'.format(version,build), [build,version,installer], dllhash)
+    else:
+        folder = unpack_release(version, build, checksum)
     if local != dllhash:
         if input('Stop Emby before proceeding. Install release? [y/N] ').strip().lower() not in ('y','yes'):
             print('Installation canceled.'); return
