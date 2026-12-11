@@ -89,7 +89,7 @@ public partial class RemuxService {
         var u=Caller;var cfg=Plugin.Current.Configuration;
         lock(Sync){if(cfg.AllowedUsers==null&&u.Policy.IsAdministrator){cfg.AllowedUsers=new[]{u.Id.ToString("N")};Plugin.Current.UpdateConfiguration(cfg);}}
         if(!Allowed(u)&&!u.Policy.IsAdministrator)return new {Enabled=false,Admin=false};
-        return new {Enabled=Allowed(u),Admin=u.Policy.IsAdministrator,Options=Preferences(u),cfg.Active,cfg.Presets,SharedDirectory=cfg.SharedOutputDirectory};
+        return new {Enabled=Allowed(u),Admin=u.Policy.IsAdministrator,PluginVersion=Plugin.RunningVersion,Options=Preferences(u),cfg.Active,cfg.Presets,SharedDirectory=cfg.SharedOutputDirectory};
     }
     public object Post(SavePreferences req){var u=Caller;if(!u.Policy.IsAdministrator&&!Allowed(u))throw new UnauthorizedAccessException();ValidateOptions(req,u);
         lock(Sync){Preferences(u);preferences[u.InternalId]=req;Write("options.json",preferences);}return new Outcome{Message="Saved"};}

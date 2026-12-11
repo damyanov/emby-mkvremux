@@ -1,1 +1,1 @@
-Adds admin update checks, verified plugin installation for restart, and permission diagnostics for Emby Web and Violentmonkey installations.
+Shows the running plugin version on page load and fixes empty administrator update responses on Emby 4.10.2.0.

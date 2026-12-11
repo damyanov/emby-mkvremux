@@ -32,6 +32,7 @@ public sealed class Plugin : BasePlugin<Settings>, MediaBrowser.Model.Plugins.IH
         :base(paths,xml){ Current=this; Host=host;PluginDirectory=paths.PluginsPath;SystemDirectory=paths.ProgramSystemPath;
             using var reader=new StreamReader(GetType().Assembly.GetManifestResourceStream("MKVRemux.version.txt"));
             BundledBuild=int.Parse(reader.ReadLine().Split(' ')[0]); DataFolder=Path.Combine(paths.DataPath,"mkvremux"); }
+    internal static string RunningVersion=>typeof(Plugin).Assembly.GetName().Version.ToString(3);
     public override string Name => "MKVRemux";
     public override Guid Id => new("7a139018-f83e-4e16-ad71-b689576faa9d");
     public IEnumerable<MediaBrowser.Model.Plugins.PluginPageInfo> GetPages() {

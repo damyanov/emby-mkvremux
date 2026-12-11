@@ -133,7 +133,7 @@ def plan(action, plugins, web, files):
     prior = next((t for t in older_tags if t in original), None)
     if action == 'repair':
         if not dll.is_file() or dll.read_bytes() != files[dll_name]:
-            raise ValueError('Web repair requires the matching 2.4.2 DLL. Check directories or use Install or upgrade.')
+            raise ValueError('Web repair requires the matching 2.4.3 DLL. Check directories or use Install or upgrade.')
     elif not record.exists():
         previous = dll.read_bytes() if dll.exists() else None
         if backup.exists() and previous != backup.read_bytes():
@@ -293,7 +293,7 @@ def main():
             execute(action, dirs, files, False, selected() == 'violentmonkey')
         return
     while True:
-        print('\nMKVRemux 2.4.2 setup — built for Emby Server 4.10.2.0')
+        print('\nMKVRemux 2.4.3 setup — built for Emby Server 4.10.2.0')
         for name,path in dirs.items():
             print('{}: {}'.format(name,path or 'select a directory'))
         print('Integration: ' + selected())

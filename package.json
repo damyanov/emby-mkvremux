@@ -1,7 +1,7 @@
 {
-  "version": "2.4.2",
+  "version": "2.4.3",
   "sha256": {
-    "MKVRemux.dll": "247b8493f80871507b8d15a66e0233ba7dddb9628501e6f12cb85e06bfada561",
+    "MKVRemux.dll": "fb408698ff1b99567dbdb36718cd12b15ade058f1dc9c7b0e95b2c1ee2d5226d",
     "mkvremux-2.4.0.js": "0ec958e4319cf34fcc03b4b19251e5d9aa05256eff0447602866ba6736a33995"
   },
   "dashboard": "mkvremux-2.4.0.js"

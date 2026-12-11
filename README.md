@@ -15,7 +15,7 @@ Run **sh install.sh** or **python3 install.py** from the extracted directory for
 On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
 
 ```sh
-git clone --branch v2.4.2-r6 https://github.com/damyanov/emby-mkvremux.git
+git clone --branch v2.4.3-r7 https://github.com/damyanov/emby-mkvremux.git
 cd emby-mkvremux
 sh install.sh
 ```
@@ -37,7 +37,7 @@ For a DLL-only CLI installation, run `sh install.sh --install --integration viol
 
 In **Dashboard → Plugins → MKVRemux → Updates**, choose **Check for updates**. Administrators can review the latest stable plugin and installer versions, release notes, and files planned for replacement. Choose **Install update**, confirm, and restart Emby when ready. The current server process continues using the loaded DLL until restart. Hard-refresh Emby Web afterward.
 
-The updater verifies the release ZIP and payload digests, updates the DLL and the existing dashboard script for web integration, or just the DLL for Violentmonkey. Update the browser userscript separately. If permissions or an unfamiliar layout prevent installation, use the displayed command from the latest package. Installer-only releases are available through the command-line installers. To add this dashboard feature to an earlier version, install 2.4.2 or newer once using your current installer.
+The updater verifies the release ZIP and payload digests, updates the DLL and the existing dashboard script for web integration, or just the DLL for Violentmonkey. Update the browser userscript separately. If permissions or an unfamiliar layout prevent installation, use the displayed command from the latest package. Installer-only releases are available through the command-line installers. To add this dashboard feature to an earlier version, install 2.4.3 or newer once using your current installer.
 
 ## First use
 

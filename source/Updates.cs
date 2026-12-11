@@ -16,13 +16,13 @@ public partial class RemuxService {
     static readonly SemaphoreSlim UpdateGate=new(1,1);
     void UpdateAdmin() { if(!Caller.Policy.IsAdministrator)throw new UnauthorizedAccessException("Administrator access required."); }
     UpdateInfo InspectUpdate(StableRelease r) {
-        var p=Plugin.Current;var v=p.GetType().Assembly.GetName().Version;
-        return PluginUpdates.Inspect(r,new Version(v.Major,v.Minor,v.Build),p.PluginDirectory,p.SystemDirectory,p.BundledBuild);
+        var p=Plugin.Current;
+        return PluginUpdates.Inspect(r,Version.Parse(Plugin.RunningVersion),p.PluginDirectory,p.SystemDirectory,p.BundledBuild);
     }
-    public async Task<UpdateInfo> Get(CheckPluginUpdate req) {
+    public async Task<object> Get(CheckPluginUpdate req) {
         UpdateAdmin();return InspectUpdate(await PluginUpdates.Latest());
     }
-    public async Task<Outcome> Post(InstallPluginUpdate req) {
+    public async Task<object> Post(InstallPluginUpdate req) {
         UpdateAdmin();
         if(!await UpdateGate.WaitAsync(0))throw new IOException("Another plugin update is running.");
         try {
@@ -39,7 +39,7 @@ public partial class RemuxService {
             if(!current.CanInstall||!info.Files.SequenceEqual(current.Files))throw new IOException("Installation changed. Check again.");
             PluginUpdates.ReplaceFiles(info.Files,bytes);
             Plugin.Current.Host.NotifyPendingRestart();
-            return new(){Message="Update installed on disk. Restart Emby to activate "+r.Plugin+"."};
+            return new Outcome{Message="Update installed on disk. Restart Emby to activate "+r.Plugin+"."};
         } finally {UpdateGate.Release();}
     }
 }

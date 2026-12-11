@@ -38,7 +38,9 @@ return function(view){
  const get=path=>ApiClient.getJSON(ApiClient.getUrl('MKVRemux/'+path));
  let presets=[],languages,opening=false;
  async function load(){
-    $('updates').hidden=!(await get('Context')).Admin;
+    const context=await get('Context');
+    $('runningVersion').textContent=context.PluginVersion;
+    $('updates').hidden=!context.Admin;
     const cfg=await ApiClient.getPluginConfiguration(id);
     presets=stored(cfg);
     $('presets').replaceChildren(...presets.map(p=>new Option(p.name,p.name)));
@@ -48,10 +50,26 @@ return function(view){
  }
  function selected(){const p=presets.find(p=>p.name===$('presets').value);if(!p)throw Error('Select a preset.');return p;}
  function bind(key,event,fn){$(key).addEventListener(event,async()=>{try{await fn();}catch(e){$('notice').textContent=await errorText(e);}});}
+ async function updateRequest(route,body){
+    const headers={'Accept':'application/json','X-Emby-Token':ApiClient.accessToken()};
+    const options={method:body?'POST':'GET',headers,cache:'no-store',redirect:'error'};
+    if(body){headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
+    const response=await fetch(ApiClient.getUrl('MKVRemux/'+route),options);
+    const text=await response.text();
+    const status='HTTP '+response.status;
+    if(!text.trim())throw Error(status+' · Emby returned an empty response.');
+    let data;
+    try{data=JSON.parse(text);}catch{throw Error(status+' · Emby returned an unreadable response.');}
+    if(!response.ok)throw Error(status+' · '+(data?.ResponseStatus?.Message||data?.Message||response.statusText));
+    if(!data||(body?!data.Message:!data.Latest))throw Error(status+' · Incomplete update response.');
+    return data;
+ }
  let release;
  function renderUpdate(info){
     release=info;
-    $('updateStatus').textContent='Running '+info.Installed+' · Latest plugin '+info.Latest+' · Latest installer '+info.Installer+'. '+info.Message;
+    $('latestVersion').textContent=' · Latest available version: '+info.Latest;
+    $('latestVersion').hidden=false;
+    $('updateStatus').textContent='Latest installer: '+info.Installer+'. '+info.Message;
     $('updateNotes').textContent=info.Notes;
     $('installUpdate').hidden=!info.CanInstall;
     $('updateFiles').replaceChildren();
@@ -63,7 +81,8 @@ return function(view){
  bind('checkUpdate','click',async()=>{
     $('checkUpdate').disabled=true;$('installUpdate').hidden=true;$('updateRecovery').hidden=true;
     $('updateFiles').replaceChildren();$('updateNotes').textContent='';$('updateStatus').textContent='Checking GitHub Releases…';
-    try{renderUpdate(await get('Updates'));}
+    $('latestVersion').hidden=true;
+    try{renderUpdate(await updateRequest('Updates'));}
     catch(e){release=null;$('updateStatus').textContent='Update check failed. '+await errorText(e);}
     finally{$('checkUpdate').disabled=false;}
  });
@@ -74,7 +93,7 @@ return function(view){
         const message='Install MKVRemux '+info.Latest+'? Files: '+info.Files.join(', ')+'. Restart Emby afterward to activate the update.';
         if(!await ui.confirm('Install plugin update?',message,'Install update'))return;
         $('updateStatus').textContent='Downloading and verifying the release…';
-        const result=await ui.post('Updates/Install',{Release:info.Release,Checksum:info.Checksum});
+        const result=await updateRequest('Updates/Install',{Release:info.Release,Checksum:info.Checksum});
         $('updateStatus').textContent=result.Message;$('installUpdate').hidden=true;$('updateFiles').replaceChildren();release=null;
     }catch(e){$('updateStatus').textContent='Update failed. '+await errorText(e);$('updateRecovery').hidden=false;}
     finally{$('installUpdate').disabled=$('checkUpdate').disabled=false;}
