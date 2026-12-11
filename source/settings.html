@@ -1,0 +1,16 @@
+<div data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-select,emby-checkbox,emby-button" data-controller="__plugin/MKVRemux.js"><div class="content-primary">
+<h1>MKVRemux</h1><p>Choose which audio and subtitle tracks to keep in your movies and episodes. MKVRemux copies the selected tracks without re-encoding.</p><h2 style="border-top:1px solid #8886;padding-top:.85em;margin-top:1.2em">MKVToolNix setup</h2>
+<div class="inputContainer"><input is="emby-input" type="text" label="Path to mkvmerge" class="binary" placeholder="Detect automatically"><p class="fieldDescription">Leave blank to detect mkvmerge automatically, or enter its full path on the Emby server. Select Save path and test to check it.</p></div>
+<button is="emby-button" type="button" class="test raised">Save path and test</button>
+<p class="testStatus fieldDescription" role="status" aria-live="polite"></p>
+<h2 style="border-top:1px solid #8886;padding-top:.85em;margin-top:1.2em">Track presets</h2>
+<div class="selectContainer"><select is="emby-select" label="Saved presets" class="presets"></select></div>
+<p class="activeInfo fieldDescription"></p>
+<div><button is="emby-button" type="button" class="new raised">New preset</button>
+<button is="emby-button" type="button" class="edit raised">Edit preset</button>
+<button is="emby-button" type="button" class="export raised">Export preset</button>
+<button is="emby-button" type="button" class="choose raised">Import preset</button>
+<button is="emby-button" type="button" class="deletePreset raised">Delete preset</button><input hidden type="file" class="import" accept=".json,application/json"></div>
+<p class="notice fieldDescription" role="status" aria-live="polite"></p>
+<button is="emby-button" type="button" class="options raised">Settings</button><button is="emby-button" type="button" class="logs raised">Logs</button><h2 style="border-top:1px solid #8886;padding-top:.85em;margin-top:1.2em">Jobs</h2><button is="emby-button" type="button" class="reload raised">Refresh jobs</button> <button is="emby-button" type="button" class="clearAll raised" disabled>Clear All</button><div class="jobs"></div>
+</div></div>

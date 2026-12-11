@@ -1,0 +1,206 @@
+/* MKVRemux detail actions for the server-hosted Emby Web client. */
+(function(){
+'use strict';
+if(window.__mkvRemuxDetail)return;window.__mkvRemuxDetail=true;
+const {get,post,error,el,button,modal,checkbox,confirm,settings,renderJob,fraction,terminal}=window.MKVRemuxUI;
+let hintNumber=0;
+function availability(b,reason){
+    if(!b.dataset.hintBound){
+        b.dataset.hintBound='1';
+        let tip;
+        const hide=()=>{tip?.remove();tip=null;b.removeAttribute('aria-describedby');};
+        const show=()=>{
+            hide();if(!b.dataset.reason)return;
+            tip=el(b.closest('dialog')||document.body,'div',b.dataset.reason);
+            tip.id='mkv-hint-'+(++hintNumber);tip.setAttribute('role','tooltip');
+            b.setAttribute('aria-describedby',tip.id);
+            Object.assign(tip.style,{position:'fixed',zIndex:'99999',maxWidth:'min(30em,90vw)',padding:'.5em .8em',borderRadius:'.4em',background:'#272727',color:'white',pointerEvents:'none'});
+            const r=b.getBoundingClientRect();tip.style.left=Math.max(4,Math.min(r.left,innerWidth-tip.offsetWidth-5))+'px';tip.style.top=(r.bottom+tip.offsetHeight+6<innerHeight?r.bottom+3:Math.max(3,r.top-tip.offsetHeight-3))+'px';
+        };
+        b.addEventListener('focus',show);b.addEventListener('mouseenter',show);
+        b.addEventListener('blur',hide);b.addEventListener('mouseleave',hide);
+        b.addEventListener('click',e=>{if(b.dataset.reason){e.stopImmediatePropagation();e.preventDefault();show();}},true);
+        b.refreshHint=()=>{if(tip)show();};
+    }
+    if(b.dataset.reason!==(reason||'')){b.dataset.reason=reason||'';b.refreshHint();}
+    b.disabled=false;b.setAttribute('aria-disabled',String(!!reason));b.title=reason||'';
+    b.style.opacity=reason?'.55':'';b.style.cursor=reason?'help':'';
+}
+function canonical(code){try{return Intl.getCanonicalLocales(code.trim())[0].toLowerCase();}catch{return code.trim().toLowerCase();}}
+function matches(rule,lang){if(rule==='*')return true;const tag=canonical(lang||'und');return (rule||'').split(',').some(s=>{const code=canonical(s);return tag===code||tag.startsWith(code+'-');});}
+function ticket(){const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');}
+function displayName(i){return i.Type==='Episode'?i.SeriesName+' · S'+i.ParentIndexNumber+'E'+i.IndexNumber+' · '+i.Name:i.Type==='Season'?(i.SeriesName||'')+' · '+i.Name:i.Name;}
+async function preview(item){
+    if(document.querySelector('[data-mkv-preview]'))return;
+    const {d,h,m,f}=modal('Remux · '+displayName(item));d.dataset.mkvPreview='1';
+    const note=el(m,'p','Reading tracks…'),list=el(m,'div'),rows=[];let ctx,files=[],loaded=false,busy=false;
+    const season=item.Type==='Season',id=ticket();button(f,'Close',()=>d.close());
+    const why=r=>r.plan.OutputExists?'Output exists':r.plan.Tracks.some(t=>t.Type==='audio')&&!r.plan.Tracks.some(t=>t.Type==='audio'&&r.keep.has(t.Id))?'Choose audio':
+        r.keep.size===r.plan.Tracks.length?(r.plan.Verified?'Previously remuxed':ctx.Options.Rebuild?'':'Tracks already match'):'';
+    function update(){
+        const n=rows.filter(r=>!why(r)).length;
+        note.textContent=(ctx.Active||'Keep all')+' · '+n+' to remux · '+(rows.length-n)+' skipped';
+        for(const r of rows){const reason=why(r);r.summary.textContent=r.name+' — '+(reason==='Choose audio'?reason:reason?'Skip · '+reason:r.keep.size===r.plan.Tracks.length?'Rebuild container':'Keep '+r.keep.size+' of '+r.plan.Tracks.length+' tracks');r.path.textContent='Destination · '+r.plan.Destination;}
+        const reasons=[...new Set(rows.map(why))].map(x=>x==='Tracks already match'?'Tracks already match. Enable “Rebuild container when tracks already match” to remux anyway.':x);
+        availability(go,busy?'Waiting for confirmation or submitting the job.':!loaded?'Reading tracks…':rows.some(r=>why(r)==='Choose audio')?'Select an audio track to continue.':!n?(rows.length?reasons.join(' · '):'No local MKV files found.'):'');
+    }
+    const go=button(f,season?'Remux season':'Remux',async()=>{if(busy)return;busy=true;update();const selected=rows.filter(r=>!why(r));try{
+        const count=selected.length,action=ctx.Options.Replace?'Replace '+count+' source file'+(count===1?'':'s'):'Create '+count+(count===1?' copy':' copies');
+        if(!await confirm('Confirm remux',action+' · '+(rows.length-count)+' skipped. '+(ctx.Options.Replace?'Each original will be replaced after verification.':''),action))return;
+        await post('Jobs',{Scope:item.Id,Ticket:id,Options:ctx.Options,Files:rows.map(r=>({Id:r.id,Token:r.plan.Token,Keep:[...r.keep]}))});
+        d.close();lastPoll=0;sync();
+    }catch(e){note.textContent=await error(e);}finally{busy=false;if(d.open){const msg=note.textContent;update();note.textContent=msg;}}},true);availability(go,'Reading tracks…');
+    const cfg=button(h,'Settings',async()=>{try{if(!await settings())return;loaded=false;availability(go,'Refreshing the preview…');ctx=await get('Context');
+        for(const r of rows){const p=await get('Plan/'+r.id);if(p.Token!==r.plan.Token)throw Error('Source changed. Close and reopen the preview.');r.plan=p;}
+        loaded=true;update();}catch(e){note.textContent=await error(e);availability(go,note.textContent);}});cfg.disabled=true;
+    try{
+        ctx=await get('Context');files=await get('List/'+item.Id);
+        const preset=JSON.parse(ctx.Presets||'[]').find(p=>p.name===ctx.Active)||{audio:'*',subtitles:'*'};
+        for(const file of files){if(!d.open)return;const plan=await get('Plan/'+file.Id);if(!d.open)return;
+            const container=el(list,season?'details':'section'),summary=el(container,season?'summary':'h3'),path=el(container,'small');
+            const keep=new Set(plan.Tracks.filter(t=>!['audio','subtitles'].includes(t.Type)||matches(preset[t.Type],t.Language)||t.Type==='subtitles'&&preset.forced&&t.Forced).map(t=>t.Id));
+            const r={id:file.Id,name:file.Name,plan,keep,summary,path};rows.push(r);
+            if(ctx.Admin)for(const target of plan.DeleteTargets||[]){
+                const action=target.Replace?'Delete remuxed source':'Delete copy';
+                button(container,action+'…',async()=>{
+                    const warning=target.Replace?'This removes the playable library file. The pre-remux original cannot be restored by MKVRemux.':'This deletes the remuxed copy only.';
+                    if(!await confirm(action+'?',target.Path+' — '+warning,action))return;
+                    try{await post('DeleteVerified',{Id:r.id,Ticket:target.Ticket,Token:target.Token});d.close();lastPoll=0;sync();if(season&&target.Path!==file.Path){await preview(item);}}
+                    catch(e){note.textContent=await error(e);}
+                });
+            }
+            let trackList;
+            function tracks(){
+                if(trackList)return;
+                trackList=el(container,'div','','mkv-tracks');
+                function draw(focusId){
+                    trackList.replaceChildren();
+                    for(const kept of [true,false]){
+                        const subset=r.plan.Tracks.filter(t=>keep.has(t.Id)===kept);
+                        el(trackList,'h3',(kept?'Tracks to keep':'Tracks to remove')+' ('+subset.length+')');
+                        if(!kept&&!subset.length)el(trackList,'p','No tracks to remove.');
+                        for(const t of subset){
+                            const mutable=['audio','subtitles'].includes(t.Type);
+                            const row=el(trackList,'button','','mkv-track');row.type='button';row.disabled=!mutable;
+                            row.dataset.trackId=t.Id;row.setAttribute('role','checkbox');row.setAttribute('aria-checked',String(kept));
+                            const mark=el(row,'span',kept?'✓':'−',kept?'keep':'remove');mark.setAttribute('aria-hidden','true');
+                            el(row,'span',[t.Language,t.Name,t.Codec,t.Detail,t.Forced?'forced':''].filter(Boolean).join(' · '));
+                            el(row,'small',t.Type+(mutable?'':' · locked'));
+                            row.onclick=()=>{if(kept)keep.delete(t.Id);else keep.add(t.Id);draw(t.Id);update();};
+                        }
+                    }
+                    if(focusId!=null)trackList.querySelector('[data-track-id="'+focusId+'"]')?.focus();
+                }
+                draw();
+            }
+            if(season)container.ontoggle=()=>{if(container.open)tracks();};else tracks();
+            update();
+        }
+        loaded=true;update();if(!rows.length)note.textContent='No local MKV files found.';cfg.disabled=false;
+    }catch(e){note.textContent='Preview failed · '+await error(e);availability(go,note.textContent);}
+}
+async function progress(j){const {d,m,f}=modal('Remux progress');button(f,'Close',()=>d.close());
+    async function paint(){clearTimeout(timer);if(!d.open)return;try{const current=(await get('Jobs')).find(x=>String(x.Ticket).replace(/-/g,'')===String(j.Ticket).replace(/-/g,''));if(!d.open||!current)return;const open=m.querySelector('details')?.open;m.replaceChildren();renderJob(m,current,paint);m.querySelector('details').open=!!open;if(!terminal(current))timer=setTimeout(paint,1300);}catch(e){m.textContent=await error(e);}}
+    let timer;d.onclose=()=>{clearTimeout(timer);d.remove();};await paint();}
+// A copy can finish between two progress polls. Its server ticket is independent of job activity.
+let versionWatch=null;
+function stopVersionWatch(){
+    if(!versionWatch)return;
+    clearTimeout(versionWatch.timer);
+    versionWatch.label?.remove();
+    versionWatch=null;
+}
+function watchVersion(view,button,itemId,ticket){
+    const identity=[ApiClient.serverId(),ApiClient.getCurrentUserId(),itemId,ticket].join(':');
+    if(!ticket){stopVersionWatch();return;}
+    if(versionWatch?.identity===identity && versionWatch.view===view && versionWatch.button===button)return;
+    stopVersionWatch();
+    const label=document.createElement('span');
+    label.setAttribute('role','status');
+    label.style.cssText='align-self:center;font-size:.85em;margin-inline:.6em';
+    button.after(label);
+    const state={identity,view,button,label,timer:null,started:Date.now()};
+    versionWatch=state;
+    const visible=()=>versionWatch===state && view.isConnected && button.offsetWidth &&
+        String(view.controller?.currentItem?.Id)===String(itemId) &&
+        new URLSearchParams(location.hash.split('?')[1]).get('id')===String(itemId);
+    function done(){label.remove();}
+    let waiting='Copy created · waiting for Emby to index it';
+    async function poll(){
+        if(!visible()){if(versionWatch===state)stopVersionWatch();return;}
+        try{
+            const result=await get('IndexedVersion/'+itemId+'/'+ticket);
+            if(!visible())return;
+            if(result.Removed)waiting='Copy deleted · waiting for Emby to update versions';
+            if(result.Removed?!result.SourceId:result.SourceId){
+                const selector=()=>view.querySelector('.selectSource');
+                const ready=()=>{
+                    const select=selector();if(!select)return false;
+                    const ids=Array.from(select.options,o=>o.value);
+                    if(!result.Removed)return !!select.offsetWidth && ids.includes(String(result.SourceId));
+                    const remaining=result.Remaining.map(String);
+                    return ids.length===remaining.length && remaining.every(id=>ids.includes(id)) &&
+                        (!!select.offsetWidth)===(remaining.length>1);
+                };
+                if(!ready()){
+                    const previous=selector()?.value;
+                    await view.controller.refreshData();
+                    if(!visible())return;
+                    if(result.Removed && ready()){
+                        const select=selector(),ids=Array.from(select.options,o=>o.value);
+                        const next=ids.includes(previous)?previous:String(result.OriginalId||ids[0]||'');
+                        if(ids.includes(next)&&select.value!==next){
+                            select.value=next;select.dispatchEvent(new Event('change',{bubbles:true}));
+                        }
+                    }
+                }
+                if(ready()){done();return;}
+            }
+        }catch(e){if(!visible())return;}
+        if(Date.now()-state.started>=300000){
+            label.textContent=waiting+'. ';
+            const retry=document.createElement('button');retry.type='button';retry.className='button-link emby-button';
+            retry.textContent='Check again';retry.onclick=()=>{state.started=Date.now();label.textContent=waiting;poll();};
+            label.append(retry);return;
+        }
+        label.textContent=waiting;
+        state.timer=setTimeout(poll,Date.now()-state.started<30000?2500:6000);
+    }
+    poll();
+}
+let fallbackSeason='',key='',current,ctx,activity={},lastScope='',lastPoll=0,lastContext=0,working=false;
+const locked=new Map();
+function restore(){for(const [b,p] of locked){b.disabled=p.disabled;b.title=p.title;}locked.clear();}
+async function sync(){
+    if(working||!window.ApiClient?.getCurrentUserId)return;
+    const user=ApiClient.getCurrentUserId(),id=new URLSearchParams(location.hash.split('?')[1]).get('id'),anchor=[...document.querySelectorAll('.btnMoreCommands')].find(x=>x.offsetWidth);
+    if(!anchor||!id||!user){stopVersionWatch();restore();key='';return;}
+    working=true;
+    try{const next=[ApiClient.serverId(),user,id].join(':');
+        if(next!==key||Date.now()-lastContext>15000){restore();fallbackSeason='';[current,ctx]=await Promise.all([ApiClient.getItem(user,id),get('Context')]);lastContext=Date.now();lastPoll=0;key=next;}
+        if(!['Movie','Episode','Series','Season'].includes(current.Type)){restore();return;}
+        const view=anchor.closest('.page')||document;const sel=current.Type==='Series'?view.querySelector('.detailSelectSeason'):null;
+        let scope=current.Type==='Series'?(sel?.singleValue||sel?.value||fallbackSeason):id;
+        let unavailable='';
+        if(!scope){
+            const seasons=await ApiClient.getJSON(ApiClient.getUrl('Shows/'+id+'/Seasons',{UserId:user}));
+            if(seasons.Items?.length===1)scope=fallbackSeason=seasons.Items[0].Id;
+            else unavailable=seasons.Items?.length?'Select a season to preview its episodes.':'No season is available for this show.';
+        }
+        if(!anchor.offsetWidth)return;
+        if(!scope)activity={};else if(lastScope!==String(scope)||Date.now()-lastPoll>1400){activity=await get('Status/'+scope);lastPoll=Date.now();lastScope=String(scope);}
+        if(!anchor.offsetWidth||String(current.Id)!==id)return;
+        const job=activity.Active?activity:null,lock=activity.LockPlay;
+        if(lock){for(const b of anchor.parentElement.querySelectorAll('.btnMainPlay,.btnResume'))if(!locked.has(b)){locked.set(b,{disabled:b.disabled,title:b.title});b.disabled=true;b.title='Remux in progress';}}else restore();
+        if(!ctx.Enabled){stopVersionWatch();view.querySelector('.mkvremuxAction')?.remove();return;}
+        let b=view.querySelector('.mkvremuxAction');if(!b){b=document.createElement('button');b.type='button';b.className='mkvremuxAction raised detailButton emby-button';
+            anchor.after(b);}
+        watchVersion(view,b,id,['Episode','Movie'].includes(current.Type)?activity.CopyTicket:null);
+        const pct=job?.Percent||0;
+        b.textContent=job?pct+'%'+(job.Status==='Paused'?' · Paused':''):['Season','Series'].includes(current.Type)?'Remux season':'Remux';
+        availability(b,unavailable||(job&&!job.Ticket?'Another user is remuxing this item.':''));b.style.background=job?'linear-gradient(to right,#438a40 '+pct+'%,#555 0)':'';
+        b.onclick=async()=>{try{if(job){await progress(job);return;}const target=current.Type==='Series'?await ApiClient.getItem(user,scope):current;await preview(target);}catch(e){alert(await error(e));}};
+    }catch{restore();}finally{working=false;}
+}
+window.addEventListener('hashchange',()=>{stopVersionWatch();restore();setTimeout(sync,150);});setInterval(sync,1250);
+})();

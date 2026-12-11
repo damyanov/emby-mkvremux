@@ -1,0 +1,36 @@
+name: Publish stable release
+on:
+  push:
+    branches: [main]
+    paths: [version.txt]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sha256sum -c SHA256SUMS
+          python3 scripts/package.py
+          python3 tests/installers.py
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r build plugin installer < version.txt
+          gh release create "v${plugin}-r${build}" dist/* --target "$GITHUB_SHA" --title "MKVRemux $plugin (installer $installer)" --notes-file release-notes.txt
+      - name: Check both clients against the published release
+        run: |
+          mkdir -p "$RUNNER_TEMP/plugins" "$RUNNER_TEMP/web"
+          cp MKVRemux.dll "$RUNNER_TEMP/plugins/"
+          touch "$RUNNER_TEMP/web/apploader.js"
+          echo '<body></body>' > "$RUNNER_TEMP/web/index.html"
+          for client in 'sh install.sh' 'python3 install.py'; do
+            for attempt in 1 2 3 4 5; do
+              if $client --plugins "$RUNNER_TEMP/plugins" --web "$RUNNER_TEMP/web" --check-update | grep -F 'Up to date.'; then break; fi
+              test "$attempt" -lt 5 || exit 1
+              sleep 10
+            done
+          done

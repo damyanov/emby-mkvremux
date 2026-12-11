@@ -57,4 +57,4 @@ After deleting a verified remuxed copy, the plugin requests a destination folder
 
 ## Release packaging
 
-After building, copy the DLL into the repository root, update the payload checksums in both `package.json` and `SHA256SUMS`, and run `python3 scripts/package.py`. The resulting ZIP, checksum and update manifest are in `dist/`. The GitHub workflow tests the installers before creating a stable release when `package.json` changes on main. Each release needs a new increasing release number. Keep both updater clients' local build and version constants in sync with the manifest.
+After building, copy the DLL into the repository root, update the payload checksums in both `package.json` and `SHA256SUMS`, and run `python3 scripts/package.py`. The resulting ZIP, checksum and update manifest are in `dist/`. The GitHub workflow tests the installers before creating a stable release when `version.txt` changes on main. Each release needs a new increasing release number. Set the release number, plugin version and installer version in `version.txt` and update `release-notes.txt`.
