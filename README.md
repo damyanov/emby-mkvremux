@@ -10,6 +10,29 @@ Remux movies, individual episodes, or a whole season with MKVToolNix. Preview th
 
 Run **sh install.sh** or **python3 install.py** from the extracted directory for interactive setup. Follow [INSTALL.md](INSTALL.md) for Linux and Synology installation, upgrade and rollback.
 
+### Install from GitHub
+
+On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
+
+```sh
+git clone --branch v2.4.0-r2 https://github.com/damyanov/emby-mkvremux.git
+cd emby-mkvremux
+sh install.sh
+```
+
+For the Python menu, use `python3 install.py`. Use option **1** to check the detected Emby directories. The ZIP installation works on hosts without Git.
+
+### Choose where the Remux button runs
+
+In the installer, choose **8. Select integration mode**, then **1. Emby Web** (default) or **2. Violentmonkey**. Stop Emby and choose **3. Install or upgrade**. Start Emby after installation.
+
+- **Emby Web** installs the DLL and dashboard JavaScript and registers the script in the server-hosted dashboard index.
+- **Violentmonkey** installs the server DLL. Install the browser script in Violentmonkey on each browser that needs the button, then reload Emby Web. The script is included as `MKVRemux.user.js` in the release ZIP and as a separate download. [Install the userscript](https://github.com/damyanov/emby-mkvremux/releases/latest/download/MKVRemux.user.js)
+
+For a custom server URL, adjust the userscript's matching rules in Violentmonkey to cover your Emby Web path. Restrict its matches to your own server if desired. The plugin's allowed-user settings apply in either mode.
+
+For a DLL-only CLI installation, run `sh install.sh --install --integration violentmonkey --plugins "/path/to/plugins"`. Python supports the same flags. This mode works without a dashboard directory. If converting an installer-managed Web installation, supply its dashboard path once so the installer can roll back the old integration after confirmation. A prior manual installation may have its own script tag; remove that tag manually if desired. Mode selection persists for subsequent runs in the same plugins directory. To remove the browser button from an individual browser, disable its userscript.
+
 ## First use
 
 1. Reload the server-hosted web app and open Dashboard → Plugins → MKVRemux as an administrator. Select **Save path and test**. If discovery fails, enter the full path to mkvmerge.

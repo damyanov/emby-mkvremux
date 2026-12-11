@@ -18,7 +18,7 @@ def fetch(url):
         return response.read()
 
 
-def run(apply, plugins, web):
+def run(apply, plugins, web, integration='web'):
     lines = fetch(ROOT + 'latest/download/release-info.txt').decode().splitlines()
     if len(lines) != 6:
         raise ValueError('Invalid release information')
@@ -41,7 +41,7 @@ def run(apply, plugins, web):
     print('Installer update available.' if local == dllhash else 'Installation or update available.')
     if not apply:
         return
-    if not plugins or not web:
+    if not plugins or (integration == 'web' and not web):
         raise ValueError('Select both Emby directories first.')
     print('Plugins: {}\nDashboard: {}'.format(plugins, web))
     if input('Download this release? [y/N] ').strip().lower() not in ('y','yes'):
@@ -62,5 +62,5 @@ def run(apply, plugins, web):
     if local != dllhash:
         if input('Stop Emby before proceeding. Install release? [y/N] ').strip().lower() not in ('y','yes'):
             print('Installation canceled.'); return
-        subprocess.run([sys.executable,str(folder/'install.py'),'--install','--plugins',str(plugins),'--web',str(web)],check=True)
+        subprocess.run([sys.executable,str(folder/'install.py'),'--install','--plugins',str(plugins),'--integration',integration]+(['--web',str(web)] if web else []),check=True)
     print('Use the installer in {} for future updates and rollback.'.format(folder))

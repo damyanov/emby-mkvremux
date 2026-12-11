@@ -6,7 +6,7 @@ def web_directory(path):
     return (path / 'index.html').is_file() and (path / 'apploader.js').is_file()
 
 
-def discover(root=Path('/')):
+def discover(root=Path('/'), include_web=True):
     plugins = set()
     web = set()
 
@@ -15,6 +15,8 @@ def discover(root=Path('/')):
             path = data / 'plugins'
             if path.is_dir():
                 plugins.add(path.resolve())
+        if not include_web:
+            return
         for install in install_dirs:
             for suffix in ('system/dashboard-ui', 'dashboard-ui', 'bin/system/dashboard-ui', 'bin/dashboard-ui'):
                 path = install / suffix

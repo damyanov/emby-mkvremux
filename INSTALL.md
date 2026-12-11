@@ -17,6 +17,29 @@ Choose **1** to check the DLL, dashboard JavaScript and script tag. Choose **2**
 
 After an Emby update, verify compatibility, then choose **4** to repair the web integration. Repair requires the matching installed DLL and backs up the current dashboard index in the plugins directory whenever changes are needed. Choose **5** for an installer-managed rollback or uninstall. Each change requires confirmation in the menu. Directory selections last for this session.
 
+### Install from GitHub
+
+On the Emby host, clone the published release and start either installer. Git initializes the local repository during the clone.
+
+```sh
+git clone --branch v2.4.0-r2 https://github.com/damyanov/emby-mkvremux.git
+cd emby-mkvremux
+sh install.sh
+```
+
+For the Python menu, use `python3 install.py`. Use option **1** to check the detected Emby directories. The ZIP installation works on hosts without Git.
+
+### Choose where the Remux button runs
+
+In the installer, choose **8. Select integration mode**, then **1. Emby Web** (default) or **2. Violentmonkey**. Stop Emby and choose **3. Install or upgrade**. Start Emby after installation.
+
+- **Emby Web** installs the DLL and dashboard JavaScript and registers the script in the server-hosted dashboard index.
+- **Violentmonkey** installs the server DLL. Install the browser script in Violentmonkey on each browser that needs the button, then reload Emby Web. The script is included as `MKVRemux.user.js` in the release ZIP and as a separate download. [Install the userscript](https://github.com/damyanov/emby-mkvremux/releases/latest/download/MKVRemux.user.js)
+
+For a custom server URL, adjust the userscript's matching rules in Violentmonkey to cover your Emby Web path. Restrict its matches to your own server if desired. The plugin's allowed-user settings apply in either mode.
+
+For a DLL-only CLI installation, run `sh install.sh --install --integration violentmonkey --plugins "/path/to/plugins"`. Python supports the same flags. This mode works without a dashboard directory. If converting an installer-managed Web installation, supply its dashboard path once so the installer can roll back the old integration after confirmation. A prior manual installation may have its own script tag; remove that tag manually if desired. Mode selection persists for subsequent runs in the same plugins directory. To remove the browser button from an individual browser, disable its userscript.
+
 ## Command-line installation
 
 1. Copy the ZIP to the Emby host. Extract it and open a terminal in the folder containing `install.py`. For example, with unzip you can use:

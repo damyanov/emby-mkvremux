@@ -1,1 +1,1 @@
-First public release. Includes shell and Python installers with GitHub updates, repair and rollback.
+Adds a DLL-only Violentmonkey installation, a downloadable userscript, and Git clone instructions.

@@ -23,7 +23,7 @@ release_update() {
     if [ "$build" = "$sequence" ] && [ "$localhash" = "$dllhash" ]; then echo 'Up to date.'; return; fi
     if [ "$localhash" = "$dllhash" ]; then echo 'Installer update available.'; else echo 'Installation or update available.'; fi
     [ "$1" = install-update ] || return 0
-    [ -n "$plugins" ] && [ -n "$web" ] || die 'Select both Emby directories first.'
+    [ -n "$plugins" ] && { [ "$integration" = violentmonkey ] || [ -n "$web" ]; } || die 'Select both Emby directories first.'
     paths
     printf 'Download this release? [y/N] '; read -r answer
     case $answer in y|Y|Yes|yes|YES) :;; *) echo 'Canceled.';return;; esac
@@ -38,7 +38,7 @@ release_update() {
     done < "$work/members"
     if [ "$localhash" != "$dllhash" ]; then
         printf 'Stop Emby before proceeding. Install release? [y/N] '; read -r answer
-        case $answer in y|Y|Yes|yes|YES) sh "$folder/install.sh" --install --plugins "$plugins" --web "$web";; *) echo 'Installation canceled.'; return;; esac
+        case $answer in y|Y|Yes|yes|YES) set -- --install --integration "$integration" --plugins "$plugins"; if [ -n "$web" ]; then set -- "$@" --web "$web"; fi; sh "$folder/install.sh" "$@";; *) echo 'Installation canceled.'; return;; esac
     fi
     echo "Use the installer in $folder for future updates and rollback."
 }

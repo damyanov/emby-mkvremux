@@ -4,15 +4,19 @@ set -eu
 export LC_ALL=C
 base=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 . "$base/update.sh"
+. "$base/browser_install.sh"
+selection=
 dllname=MKVRemux.dll
 jsname=mkvremux-2.4.0.js
 plugins=
 web=
 mode=
 die() { printf 'Failed: %s\n' "$*" >&2; exit 1; }
-usage() { echo 'sh install.sh [--menu|--check|--install|--repair|--remove|--check-update|--install-update] [--plugins DIR] [--web DIR]'; }
+usage() { echo 'sh install.sh [--menu|--check|--install|--repair|--remove|--check-update|--install-update] [--integration web|violentmonkey] [--plugins DIR] [--web DIR]'; }
 while [ "$#" -gt 0 ]; do
     case $1 in
+        --integration)
+            case ${2:-} in web|violentmonkey) selection=$2;; *) die 'Choose web or violentmonkey.';; esac; shift 2;;
         --plugins|--web)
             [ "$#" -ge 2 ] || die "Missing directory after $1"
             case $1 in --plugins) plugins=$2;; --web) web=$2;; esac
@@ -43,13 +47,17 @@ add() {
 : > "$work/plugins"; : > "$work/web"
 add plugins /var/lib/emby/plugins; add plugins /var/lib/emby-server/plugins
 scanweb() { for sub in system/dashboard-ui dashboard-ui bin/system/dashboard-ui bin/dashboard-ui; do add web "$1/$sub"; done; }
-for prefix in /opt/emby-server /usr/lib/emby-server /usr/share/emby-server /usr/local/lib/emby-server /usr/local/share/emby-server; do scanweb "$prefix"; done
+scan_dashboards() {
+    for prefix in /opt/emby-server /usr/lib/emby-server /usr/share/emby-server /usr/local/lib/emby-server /usr/local/share/emby-server; do scanweb "$prefix"; done
+    while IFS= read -r pkg; do scanweb "$pkg/target"; done < "$work/packages"
+    sort -u -o "$work/web" "$work/web"
+}
+: > "$work/packages"
 for pkg in /var/packages/*; do
     case $(basename "$pkg" | tr '[:upper:]' '[:lower:]' | tr -d '-') in embyserver|embyserverbeta)
-        add plugins "$pkg/var/plugins"; scanweb "$pkg/target";;
-    esac
+        add plugins "$pkg/var/plugins"; printf '%s\n' "$pkg" >> "$work/packages";; esac
 done
-for kind in plugins web; do sort -u -o "$work/$kind" "$work/$kind"; done
+sort -u -o "$work/plugins" "$work/plugins"
 resolve() {
     if [ -n "$2" ]; then
         [ -d "$2" ] || { echo "Invalid $1 directory: $2" >&2; return 1; }
@@ -61,7 +69,12 @@ resolve() {
     fi
 }
 plugins=$(resolve plugins "$plugins") || plugins=
-web=$(resolve web "$web") || web=
+initial=${selection:-web}
+if [ -z "$selection" ] && [ -f "$plugins/MKVRemux.violentmonkey.previous" ]; then initial=violentmonkey; fi
+if [ "$initial" = web ] || [ -n "$web" ] || [ -f "$plugins/MKVRemux.installation-2.4.0.json" ]; then
+    scan_dashboards
+    web=$(resolve web "$web") || web=
+fi
 pick() {
     awk '{print NR ". " $0}' "$work/$1" >&2
     while :; do
@@ -83,6 +96,10 @@ component() {
 }
 status() {
     if [ -n "$plugins" ]; then component "$plugins/$dllname" "$base/$dllname" 'Plugin DLL'; fi
+    if [ "$integration" = violentmonkey ]; then
+        echo 'Browser button: install MKVRemux.user.js in Violentmonkey.'
+        return
+    fi
     if [ -n "$web" ]; then
         component "$web/$jsname" "$base/$jsname" 'Dashboard JavaScript'
         edit status none || return 1
@@ -147,6 +164,21 @@ make_plan() {
     if [ "$action" = install ]; then write_if_changed "$dll" "$base/$dllname"; fi
     write_if_changed "$asset" "$base/$jsname";write_if_changed "$index" "$work/index"
 }
+apply_plan() {
+    i=1
+    while [ "$i" -le "$n" ]; do
+        dest=$(cat "$work/to.$i"); source=$(cat "$work/from.$i")
+        if [ -z "$source" ]; then rm -f "$dest"
+        else
+            stage=$(mktemp "$(dirname "$dest")/.mkvremux-XXXXXXXX")
+            if [ -f "$dest" ]; then cp -p "$dest" "$stage"; else chmod 644 "$stage"; fi
+            cat "$source" > "$stage"
+            mv -f "$stage" "$dest"; stage=
+        fi
+        printf 'Completed: %s\n' "$dest"
+        applied=$((applied+1)); i=$((i+1))
+    done
+}
 mutation() {
     stage=; held=0; applied=0
     cleanup() {
@@ -161,10 +193,24 @@ mutation() {
     [ -w "$plugins" ] || die "Permission denied in $plugins. From the extracted folder run: sudo sh ./install.sh"
     mkdir "$lock" || die "Setup lock unavailable: $lock (check permissions or another installer)."
     held=1
+    switching=no
+    if { [ "$integration" = violentmonkey ] && [ -f "$plugins/MKVRemux.installation-2.4.0.json" ]; } ||
+       { [ "$integration" = web ] && [ -f "$plugins/MKVRemux.violentmonkey.previous" ]; }; then
+        [ "$action" = install ] || die 'Choose Install to switch integration modes.'
+        [ -n "$web" ] || die 'Select the existing dashboard directory to switch integrations.'
+        printf 'Stop Emby. Roll back the previous integration, including its dashboard changes if applicable, and continue? [y/N] '
+        read -r answer || answer=
+        case $answer in y|Y|yes|YES|Yes) :;; *) echo 'Canceled.';return;; esac
+        switching=yes
+        action=remove
+        if [ "$integration" = web ]; then browser_plan; else make_plan; fi
+        apply_plan
+        action=install
+    fi
     status
-    make_plan
+    if [ "$integration" = violentmonkey ]; then browser_plan; else make_plan; fi
     if [ "$n" = 0 ]; then
-        case $action in repair) echo 'Dashboard healthy. No repair needed.';; *) echo 'Already up to date. No files changed.';; esac
+        case $action in repair) echo 'Installation healthy. No repair needed.';; *) echo 'Already up to date. No files changed.';; esac
         return
     fi
     echo "Planned changes for $action:"
@@ -176,33 +222,24 @@ mutation() {
         [ ! -d "$dest" ] || die "Expected a file: $dest"
         i=$((i+1))
     done
-    if [ "$mode" = menu ]; then
+    if [ "$mode" = menu ] && [ "$switching" = no ]; then
         printf 'Stop Emby before proceeding. Apply %s? [y/N] ' "$action"
         IFS= read -r answer || answer=
         case $answer in y|Y|yes|YES|Yes) :;; *) echo 'Canceled. No files changed.';return;; esac
     fi
-    i=1
-    while [ "$i" -le "$n" ]; do
-        dest=$(cat "$work/to.$i"); source=$(cat "$work/from.$i")
-        if [ -z "$source" ]; then rm -f "$dest"
-        else
-            stage=$(mktemp "$(dirname "$dest")/.mkvremux-XXXXXXXX")
-            if [ -f "$dest" ]; then cp -p "$dest" "$stage"; else chmod 644 "$stage"; fi
-            cat "$source" > "$stage"
-            mv -f "$stage" "$dest"; stage=
-        fi
-        printf 'Completed: %s\n' "$dest"
-        applied=$((applied+1)); i=$((i+1))
-    done
-    case $action in install) echo 'Installation complete.';; repair) echo 'Dashboard repaired.';; remove) echo 'Rollback complete.';; esac
+    apply_plan
+    case $action in install) echo 'Installation complete.';; repair) if [ "$integration" = web ]; then echo 'Dashboard repaired.'; else echo 'Browser integration checked.'; fi;; remove) echo 'Rollback complete.';; esac
     echo 'Start Emby and hard-reload the server-hosted dashboard.'
 }
 while :; do
+    integration=${selection:-web}
+    if [ -z "$selection" ] && [ -f "$plugins/MKVRemux.violentmonkey.previous" ]; then integration=violentmonkey; fi
+    echo "Integration: $integration"
     paths
     if [ "$mode" = menu ]; then
-        printf '\nMKVRemux 2.4.0 setup — built for Emby Server 4.10.2.0\n1. Check installation status\n2. Select Emby directories\n3. Install or upgrade\n4. Repair the Remux button\n5. Roll back or uninstall\n6. Check for updates\n7. Install update\n0. Exit\nChoice: '
+        printf '\nMKVRemux 2.4.0 setup — built for Emby Server 4.10.2.0\n1. Check installation status\n2. Select Emby directories\n3. Install or upgrade\n4. Repair the Remux button\n5. Roll back or uninstall\n6. Check for updates\n7. Install update\n8. Select integration mode\n0. Exit\nChoice: '
         IFS= read -r c || exit 0
-        case $c in 0) exit;; 1) action=check;; 2) plugins=$(pick plugins "$plugins") || exit; web=$(pick web "$web") || exit;continue;; 3) action=install;; 4) action=repair;; 5) action=remove;; 6) action=check-update;; 7) action=install-update;; *) echo 'Choose 0 through 7.';continue;; esac
+        case $c in 0) exit;; 1) action=check;; 2) plugins=$(pick plugins "$plugins") || exit; if [ "$integration" = web ] || [ -f "$plugins/MKVRemux.installation-2.4.0.json" ]; then scan_dashboards; web=$(pick web "$web") || exit; fi;continue;; 3) action=install;; 4) action=repair;; 5) action=remove;; 6) action=check-update;; 7) action=install-update;; 8) printf '1. Emby Web (dashboard index)  2. Violentmonkey (DLL only). Choice: '; read -r answer; case $answer in 1) selection=web;; 2) selection=violentmonkey;; esac; continue;; *) echo 'Choose 0 through 8.';continue;; esac
     else action=$mode; fi
     if [ "$action" = check-update ] || [ "$action" = install-update ]; then
         set +e
@@ -212,8 +249,8 @@ while :; do
         if [ "$mode" != menu ]; then exit "$result"; fi
     elif [ "$action" = check ]; then
         if ! status; then echo "Could not read the installation status." >&2; if [ "$mode" != menu ]; then exit 1; fi; fi
-        if [ "$mode" != menu ]; then [ -n "$plugins" ] && [ -n "$web" ] || die 'Supply --plugins and --web as needed.';echo 'Package hashes and paths verified.';exit; fi
-    elif [ -z "$plugins" ] || [ -z "$web" ]; then
+        if [ "$mode" != menu ]; then [ -n "$plugins" ] && { [ "$integration" = violentmonkey ] || [ -n "$web" ]; } || die 'Supply --plugins and --web as needed.';echo 'Package hashes and paths verified.';exit; fi
+    elif [ -z "$plugins" ] || { [ "$integration" = web ] && [ -z "$web" ]; }; then
         if [ "$mode" != menu ]; then die 'Supply the missing directory flags.'; fi
         echo 'Select both directories with option 2 first.'
     else
